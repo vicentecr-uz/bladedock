@@ -1,28 +1,92 @@
 # BladeDock
 
-Native macOS menu-bar companion app for docking an Early 2021 Razer Blade 15 (Windows 11 Pro) to a MacBook Pro over a single Thunderbolt cable.
+Use a Windows laptop from your Mac over a single Thunderbolt cable. Windows runs on the PC's own hardware and shows up as a floating window (or full screen) on the Mac, driven by the Mac's keyboard and trackpad.
 
-## Architecture
+BladeDock is a small macOS menu-bar app that glues together two existing tools:
 
-- **Transport:** IP-over-Thunderbolt (`Thunderbolt Bridge` / `bridge0`, `10.0.0.1` Mac ↔ `10.0.0.2` Razer, MTU `1500`, 10–20 Gbps, <1 ms), with automatic fallback to Tailscale when away.
-- **Display & Input Pipe:** [Apollo](https://github.com/ClassicOldSong/Apollo) (Windows virtual display + NVENC encoder) + [Moonlight](https://moonlight-stream.org/) (`6.2.0` CLI client, floating window or borderless Retina, up to 120 Hz + YUV 4:4:4).
-- **macOS Glue Layer (`BladeDock.app`):**
-  - Compact startup control/settings window (closes quietly into the menu bar) + `MenuBarExtra` quick controls.
-  - Detects cable plug-in via `bridge0`-bound probing (`IP_BOUND_IF`) and auto-launches/focuses Moonlight.
-  - Per-window `CGEventTap` keymap engine scoped strictly to Moonlight (`Razer Physical`, `Mac Shortcuts`, `Direct Passthrough`, `⌘Q` guard, macOS `⌘Tab` / `⌘Space` escape hatches, custom per-key overrides) + idempotent Snap-Out keybind (`⌃⌥Esc` default).
-  - One-click Thunderbolt Bridge configuration (`10.0.0.1`, MTU `1500`) via macOS native admin prompt.
-  - One-click Finder mount for the Razer's 2 TB SSD over SMB (`smb://10.0.0.2/Blade2TB`).
+- [Apollo](https://github.com/ClassicOldSong/Apollo) on Windows captures a virtual display and encodes it.
+- [Moonlight](https://moonlight-stream.org/) on the Mac decodes and shows it.
 
-## Build & Install
+BladeDock adds what is missing between them:
+
+- Detects the cable and can launch the stream as soon as it is plugged in.
+- Configures the Mac's Thunderbolt Bridge with one click.
+- Remaps the Mac keyboard to a Windows layout, only while the Moonlight window is focused.
+- Falls back to a remote host (for example over Tailscale) when the cable is not connected.
+- Mounts a Windows share in Finder over the cable.
+
+It was built for a Razer Blade 15, so the interface says "Razer" in a few places. Nothing in it is Razer-specific: it should work with any Windows PC that has a Thunderbolt 3/4 or USB4 port, but only the Blade 15 has been tested.
+
+## What you need
+
+| | |
+|---|---|
+| Mac | Thunderbolt port, macOS 14 or later, Xcode command line tools with Swift 6 |
+| Windows PC | Thunderbolt 3/4 or USB4 port, Windows 10 or 11, a GPU with a hardware video encoder |
+| Cable | A certified Thunderbolt 3 or 4 cable. A plain USB-C cable will not create the network link |
+| Mac software | [Moonlight](https://moonlight-stream.org/) installed at `/Applications/Moonlight.app` (tested with 6.2.0) |
+| Windows software | [Apollo](https://github.com/ClassicOldSong/Apollo/releases) |
+
+## Setup
+
+### 1. Build and install BladeDock
 
 ```bash
-# Run unit tests
-swift test
-
-# Build and install /Applications/BladeDock.app
+git clone https://github.com/vicentecr-uz/bladedock.git
+cd bladedock
 ./scripts/build-app.sh
 ```
 
-## Razer Side Setup
+This builds a release binary, packages it as `/Applications/BladeDock.app` and signs it. It uses your Apple Development certificate if you have one and ad-hoc signing otherwise. With ad-hoc signing macOS forgets the Accessibility permission after every rebuild, so you grant it again each time.
 
-See [`docs/WINDOWS-SETUP.md`](docs/WINDOWS-SETUP.md) for the 5-minute Windows setup checklist.
+Pass a directory to install somewhere else: `./scripts/build-app.sh ~/Applications`.
+
+### 2. Configure the Mac
+
+Open BladeDock and go to **General → System Status**:
+
+1. **Thunderbolt Bridge → Configure.** Sets the Mac's Thunderbolt Bridge to `10.0.0.1/24` after an admin prompt. If you prefer the terminal, run `./scripts/configure-thunderbolt.sh`.
+2. **Accessibility (Keymap) → Grant.** Needed for the keyboard remapping. Skip it if you do not want remapping.
+
+### 3. Configure the Windows PC
+
+Follow [`docs/WINDOWS-SETUP.md`](docs/WINDOWS-SETUP.md): give the PC's Thunderbolt adapter the address `10.0.0.2`, install Apollo and pair it with the Mac once.
+
+### 4. Connect
+
+Plug in the cable. The status changes from **Waiting for Cable** to **Connected via Thunderbolt**, and **Connect** opens the Windows desktop. Turn on **Auto-launch on Cable Plug-in** to skip the click.
+
+Press `⌃⌥Esc` to hand the keyboard back to macOS without closing the stream.
+
+## Using different addresses
+
+`10.0.0.1` (Mac) and `10.0.0.2` (PC) are defaults. If they clash with your network, change **Mac Cable IP** and **Razer Cable IP** under **General → Connection** before step 2, then use **Razer Setup → Copy PowerShell** to get the Windows script with your addresses filled in.
+
+## Keyboard layouts
+
+Under **Keymap → Profile**:
+
+| Profile | Mac `⌃` | Mac `⌥` | Mac `⌘` |
+|---|---|---|---|
+| Razer Physical | Ctrl | Win | Alt |
+| Mac Shortcuts | Win | Alt | Ctrl |
+| Direct Passthrough | Ctrl | Alt | Win |
+
+**Razer Physical** matches the bottom row of a typical Windows laptop key for key. **Mac Shortcuts** keeps muscle memory: `⌘C` sends `Ctrl+C`. You can add single-key remaps on the same tab.
+
+## Troubleshooting
+
+- **Stuck on "Waiting for Cable".** From the Mac, run `ping -c 3 10.0.0.2`. No reply means the link or the Windows static IP is wrong; redo step 3. A reply means Apollo is not running or the Windows firewall is blocking it on that network.
+- **"Thunderbolt Bridge Off".** The network service is disabled. Use **Configure**, or enable *Thunderbolt Bridge* in System Settings → Network.
+- **Moonlight shows as missing.** BladeDock only looks in `/Applications/Moonlight.app`.
+- **Keys are not remapped.** Check that Accessibility is granted and that **Keymap → Active While Moonlight Is Focused** is on.
+
+## Development
+
+```bash
+swift test
+```
+
+## License
+
+[MIT](LICENSE)
