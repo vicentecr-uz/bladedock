@@ -13,12 +13,17 @@ Plug a certified **Thunderbolt 3 or 4 cable** directly between a Thunderbolt por
 Open **PowerShell as Administrator** on the Razer Blade 15 and run (also copyable from BladeDock → **Settings → Razer Setup → Copy PowerShell**):
 
 ```powershell
-$adapter = Get-NetAdapter | Where-Object { $_.InterfaceDescription -match 'USB4|Thunderbolt' -or $_.Name -match 'Thunderbolt|USB4' } | Select-Object -First 1
-if (-not $adapter) { Write-Error "Plug in the Thunderbolt cable first, then re-run."; exit 1 }
-Set-NetIPInterface -InterfaceIndex $adapter.ifIndex -Dhcp Disabled -ErrorAction SilentlyContinue
-Remove-NetIPAddress -InterfaceIndex $adapter.ifIndex -Confirm:$false -ErrorAction SilentlyContinue
-New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress 10.0.0.2 -PrefixLength 24
+$ErrorActionPreference = 'Stop'
+$adapters = @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and ($_.InterfaceDescription -match 'USB4|Thunderbolt' -or $_.Name -match 'Thunderbolt|USB4') })
+if ($adapters.Count -ne 1) {
+    throw "Expected 1 connected Thunderbolt/USB4 adapter, found $($adapters.Count). Plug in the cable directly and re-run."
+}
+$adapter = $adapters[0]
+Set-NetIPInterface -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -Dhcp Disabled
+Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
+New-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -IPAddress 10.0.0.2 -PrefixLength 24 | Out-Null
 Set-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -NetworkCategory Private
+Write-Host "Thunderbolt ready on '$($adapter.Name)' at 10.0.0.2/24 (Private profile)."
 ```
 
 Leave the default gateway blank so Wi-Fi/Ethernet keeps internet access.

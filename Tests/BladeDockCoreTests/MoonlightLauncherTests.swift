@@ -12,8 +12,7 @@ struct MoonlightLauncherTests {
             cableBitrateKbps: 150_000,
             yuv444: true,
             absoluteMouse: true,
-            videoCodec: .hevc,
-            captureSystemKeys: .never
+            videoCodec: .hevc
         )
 
         let cmd = MoonlightLauncher.streamCommand(
@@ -31,6 +30,8 @@ struct MoonlightLauncherTests {
         #expect(cmd.arguments.contains("150000"))
         #expect(cmd.arguments.contains("--display-mode"))
         #expect(cmd.arguments.contains("windowed"))
+        #expect(cmd.arguments.contains("--capture-system-keys"))
+        #expect(cmd.arguments.contains("always"))
         #expect(cmd.arguments.contains("--yuv444"))
         #expect(cmd.arguments.contains("--video-decoder"))
         #expect(cmd.arguments.contains("auto"))

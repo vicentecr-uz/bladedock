@@ -12,7 +12,8 @@ struct ZenStageView: View {
     @Environment(\.openSettings) private var openSettings
 
     @State private var isTopChromeHovered = false
-    @State private var isSidebarHovered = false
+    @State private var isLeftStripHovered = false
+    @State private var isSidebarPanelHovered = false
     @State private var isSidebarPinned = false
 
     private var showTopBar: Bool {
@@ -20,7 +21,7 @@ struct ZenStageView: View {
     }
 
     private var showSidebar: Bool {
-        isSidebarHovered || isSidebarPinned
+        isLeftStripHovered || isSidebarPanelHovered || isSidebarPinned
     }
 
     var body: some View {
@@ -32,16 +33,14 @@ struct ZenStageView: View {
             canvasSurface
                 .padding(6)
 
-            // Left edge hover hotzone + Zen floating sidebar
+            // Left edge hover hotzone + Zen floating sidebar (unified hover footprint)
             HStack(spacing: 0) {
                 Color.clear
                     .frame(width: 14)
                     .contentShape(Rectangle())
                     .onHover { hovering in
-                        if hovering {
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                isSidebarHovered = true
-                            }
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            isLeftStripHovered = hovering
                         }
                     }
                 Spacer(minLength: 0)
@@ -50,12 +49,12 @@ struct ZenStageView: View {
             if showSidebar {
                 zenSidebar
                     .padding(.top, showTopBar ? 42 : 12)
-                    .padding(.leading, 12)
+                    .padding(.leading, 8)
                     .padding(.bottom, 12)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                     .onHover { hovering in
                         withAnimation(.easeOut(duration: 0.16)) {
-                            isSidebarHovered = hovering
+                            isSidebarPanelHovered = hovering
                         }
                     }
             }

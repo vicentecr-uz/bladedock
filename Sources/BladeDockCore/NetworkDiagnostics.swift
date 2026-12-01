@@ -105,7 +105,9 @@ public enum NetworkDiagnostics {
     }
 
     /// Generates an idempotent shell command to enable and configure Thunderbolt Bridge.
-    /// Returns nil if IP/subnet inputs fail strict IPv4 validation.
+    /// Uses `ifconfig` on bridge members and `bridge0` because macOS `networksetup -setMTU` rejects `bridge0`.
+    /// Verifies the effective MTU on `bridge0` before succeeding.
+    /// Returns nil if IP/subnet/MTU inputs fail strict validation.
     public static func configureThunderboltShellCommand(for config: AppConfig) -> String? {
         guard isValidIPv4(config.macCableIP),
               isValidIPv4(config.cableSubnetMask),
@@ -114,10 +116,35 @@ public enum NetworkDiagnostics {
             return nil
         }
 
+        let mtu = config.cableMTU
         return [
             "/usr/sbin/networksetup -setnetworkserviceenabled '\(thunderboltServiceName)' on",
             "/usr/sbin/networksetup -setmanual '\(thunderboltServiceName)' \(config.macCableIP) \(config.cableSubnetMask)",
-            "/usr/sbin/networksetup -setMTU \(thunderboltDeviceName) \(config.cableMTU)"
+            "for m in $(/sbin/ifconfig \(thunderboltDeviceName) | /usr/bin/awk '/member:/ {print $2}'); do /sbin/ifconfig \"$m\" mtu \(mtu); done",
+            "/sbin/ifconfig \(thunderboltDeviceName) mtu \(mtu)",
+            "/sbin/ifconfig \(thunderboltDeviceName) | /usr/bin/grep -q 'mtu \(mtu)'"
         ].joined(separator: " && ")
+    }
+
+    /// Generates a strict, fail-fast PowerShell script to configure the Razer Blade 15 Thunderbolt adapter.
+    /// Returns nil if the configured cable IP is not a valid IPv4 address.
+    public static func windowsSetupPowerShell(for config: AppConfig) -> String? {
+        let ip = config.cableHostIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isValidIPv4(ip) else { return nil }
+
+        return """
+        # Run in PowerShell (Administrator) on your Razer Blade 15
+        $ErrorActionPreference = 'Stop'
+        $adapters = @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and ($_.InterfaceDescription -match 'USB4|Thunderbolt' -or $_.Name -match 'Thunderbolt|USB4') })
+        if ($adapters.Count -ne 1) {
+            throw "Expected 1 connected Thunderbolt/USB4 adapter, found $($adapters.Count). Plug in the cable directly and re-run."
+        }
+        $adapter = $adapters[0]
+        Set-NetIPInterface -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -Dhcp Disabled
+        Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
+        New-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -IPAddress \(ip) -PrefixLength 24 | Out-Null
+        Set-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -NetworkCategory Private
+        Write-Host "Thunderbolt ready on '$($adapter.Name)' at \(ip)/24 (Private profile)."
+        """
     }
 }

@@ -69,11 +69,4 @@ public enum MoonlightLauncher {
         args.append(contentsOf: ["pair", host])
         return MoonlightCommand(executablePath: executablePath, arguments: args)
     }
-
-    public static func listAppsCommand(
-        host: String,
-        executablePath: String = defaultExecutablePath
-    ) -> MoonlightCommand {
-        MoonlightCommand(executablePath: executablePath, arguments: ["list", host])
-    }
 }

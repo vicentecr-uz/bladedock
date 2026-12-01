@@ -169,29 +169,26 @@ final class AppModel {
         NSWorkspace.shared.open(url)
     }
 
-    func copyWindowsSetupScript() {
-        let script = """
-        # Run in PowerShell (Administrator) on your Razer Blade 15
-        $adapter = Get-NetAdapter | Where-Object { $_.InterfaceDescription -match 'USB4|Thunderbolt' -or $_.Name -match 'Thunderbolt|USB4' } | Select-Object -First 1
-        if (-not $adapter) { Write-Error "Plug in the Thunderbolt cable first, then re-run."; exit 1 }
-        Set-NetIPInterface -InterfaceIndex $adapter.ifIndex -Dhcp Disabled -ErrorAction SilentlyContinue
-        Remove-NetIPAddress -InterfaceIndex $adapter.ifIndex -Confirm:$false -ErrorAction SilentlyContinue
-        New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress \(config.cableHostIP) -PrefixLength 24
-        Set-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -NetworkCategory Private
-        Write-Host "Thunderbolt ready at \(config.cableHostIP) (Private profile)."
-        """
+    @discardableResult
+    func copyWindowsSetupScript() -> Bool {
+        lastError = nil
+        guard let script = NetworkDiagnostics.windowsSetupPowerShell(for: config) else {
+            lastError = "Razer Cable IP must be a valid IPv4 address before copying PowerShell."
+            return false
+        }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(script, forType: .string)
+        return true
     }
 
     private func launchProcess(_ command: MoonlightCommand, trackAsStream: Bool) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: command.executablePath)
         process.arguments = command.arguments
-        process.terminationHandler = { [weak self] _ in
+        process.terminationHandler = { [weak self] terminated in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if trackAsStream {
+                if trackAsStream, self.streamProcess === terminated {
                     self.streamProcess = nil
                     self.isStreamRunning = false
                 }
@@ -210,6 +207,12 @@ final class AppModel {
     }
 
     private func focusMoonlightWindow() {
+        if let pid = streamProcess?.processIdentifier,
+           let running = NSRunningApplication(processIdentifier: pid)
+        {
+            running.activate()
+            return
+        }
         let apps = NSRunningApplication.runningApplications(
             withBundleIdentifier: MoonlightLauncher.bundleIdentifier
         )
@@ -217,7 +220,7 @@ final class AppModel {
     }
 
     func snapOutToMac() {
-        keymapTap.releaseToMac()
+        keymapTap.releaseToMac(targetPID: streamProcess?.processIdentifier)
     }
 
     private func syncKeymapTapState() {

@@ -249,7 +249,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         muteOnFocusLoss: Bool = false,
         keepAwake: Bool = true,
         videoCodec: VideoCodecOption = .hevc,
-        captureSystemKeys: CaptureSystemKeysOption = .never,
+        captureSystemKeys: CaptureSystemKeysOption = .always,
         keymap: KeymapConfig = KeymapConfig()
     ) {
         self.macCableIP = macCableIP

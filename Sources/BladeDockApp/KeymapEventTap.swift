@@ -99,32 +99,57 @@ final class KeymapEventTap {
         runLoopSource = nil
     }
 
-    /// Synthesizes Moonlight's built-in ungrab shortcut (Ctrl+Option+Shift+Z) if Moonlight is frontmost,
-    /// then switches focus back to the previous macOS app.
-    func releaseToMac() {
+    /// Sends the full SDL-compatible modifier + Z ungrab sequence directly to the focused Moonlight
+    /// process, waits briefly for SDL to consume it, then switches focus back to the previous Mac app.
+    func releaseToMac(targetPID: pid_t? = nil) {
         engine.reset()
 
-        if isTargetFrontmost {
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let moonlightPID: pid_t?
+        if let frontApp, frontApp.bundleIdentifier == MoonlightLauncher.bundleIdentifier {
+            moonlightPID = frontApp.processIdentifier
+        } else if let targetPID,
+                  let running = NSRunningApplication(processIdentifier: targetPID),
+                  running.isActive
+        {
+            moonlightPID = targetPID
+        } else {
+            moonlightPID = nil
+        }
+
+        if let pid = moonlightPID, let source = CGEventSource(stateID: .hidSystemState) {
             // known limit: Moonlight has no IPC ungrab command; Ctrl+Option+Shift+Z is its documented ungrab chord.
-            let ungrabFlags: CGEventFlags = [.maskControl, .maskAlternate, .maskShift]
-            if let source = CGEventSource(stateID: .hidSystemState),
-               let down = CGEvent(keyboardEventSource: source, virtualKey: MacKeyCode.z, keyDown: true),
-               let up = CGEvent(keyboardEventSource: source, virtualKey: MacKeyCode.z, keyDown: false)
-            {
-                down.flags = ungrabFlags
-                up.flags = ungrabFlags
-                down.post(tap: .cgAnnotatedSessionEventTap)
-                up.post(tap: .cgAnnotatedSessionEventTap)
+            for step in MoonlightUngrabSequence.steps {
+                guard let event = CGEvent(
+                    keyboardEventSource: source,
+                    virtualKey: step.keyCode,
+                    keyDown: step.kind == .keyDown
+                ) else { continue }
+
+                if step.kind == .flagsChanged {
+                    event.type = .flagsChanged
+                }
+                event.flags = CGEventFlags(rawValue: step.rawFlags)
+                event.postToPid(pid)
             }
         }
 
-        isTargetFrontmost = false
-        onHookStateChanged?(false)
+        let returnTarget = previousMacApp
+        let delayMs: UInt64 = moonlightPID != nil ? 60 : 0
 
-        if let previous = previousMacApp, !previous.isTerminated {
-            previous.activate()
-        } else if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
-            finder.activate()
+        Task { @MainActor [weak self] in
+            if delayMs > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            }
+            guard let self else { return }
+            self.isTargetFrontmost = false
+            self.onHookStateChanged?(false)
+
+            if let previous = returnTarget, !previous.isTerminated {
+                previous.activate()
+            } else if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
+                finder.activate()
+            }
         }
     }
 
@@ -168,7 +193,18 @@ final class KeymapEventTap {
             return true
         }
 
-        guard isTargetFrontmost else {
+        // Validate current focus synchronously so keys arriving mid-app-switch never leak a rewrite.
+        let currentlyFrontmost =
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier == MoonlightLauncher.bundleIdentifier
+        if isTargetFrontmost != currentlyFrontmost {
+            if !currentlyFrontmost {
+                engine.reset()
+            }
+            isTargetFrontmost = currentlyFrontmost
+            onHookStateChanged?(currentlyFrontmost)
+        }
+
+        guard currentlyFrontmost else {
             return true
         }
 
@@ -198,9 +234,11 @@ final class KeymapEventTap {
                 callback?()
             }
             return false
-        case let .rewrite(newKeyCode, newModifiers):
+        case let .rewrite(newKeyCode, _):
             event.setIntegerValueField(.keyboardEventKeycode, value: Int64(newKeyCode))
-            event.flags = Self.applying(newModifiers, onto: event.flags)
+            event.flags = CGEventFlags(
+                rawValue: RawModifierFlags.remap(event.flags.rawValue, profile: config.profile)
+            )
             return true
         }
     }
@@ -214,17 +252,5 @@ final class KeymapEventTap {
         if flags.contains(.maskAlphaShift) { mask.insert(.capsLock) }
         if flags.contains(.maskSecondaryFn) { mask.insert(.function) }
         return mask
-    }
-
-    static func applying(_ mask: ModifierMask, onto existing: CGEventFlags) -> CGEventFlags {
-        var updated = existing
-        updated.remove([.maskCommand, .maskAlternate, .maskControl, .maskShift, .maskAlphaShift, .maskSecondaryFn])
-        if mask.contains(.command) { updated.insert(.maskCommand) }
-        if mask.contains(.option) { updated.insert(.maskAlternate) }
-        if mask.contains(.control) { updated.insert(.maskControl) }
-        if mask.contains(.shift) { updated.insert(.maskShift) }
-        if mask.contains(.capsLock) { updated.insert(.maskAlphaShift) }
-        if mask.contains(.function) { updated.insert(.maskSecondaryFn) }
-        return updated
     }
 }

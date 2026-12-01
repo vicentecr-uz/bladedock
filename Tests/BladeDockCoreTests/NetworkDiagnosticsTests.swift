@@ -64,6 +64,21 @@ struct NetworkDiagnosticsTests {
 
         let good = NetworkDiagnostics.configureThunderboltShellCommand(for: AppConfig())
         #expect(good?.contains("10.0.0.1 255.255.255.0") == true)
-        #expect(good?.contains("bridge0 9000") == true)
+        #expect(good?.contains("/sbin/ifconfig bridge0 mtu 9000") == true)
+        #expect(good?.contains("grep -q 'mtu 9000'") == true)
+        #expect(good?.contains("networksetup -setMTU") == false)
+    }
+
+    @Test func windowsSetupPowerShellValidatesIPAndScopesIPv4() {
+        var invalid = AppConfig()
+        invalid.cableHostIP = "10.0.0.2; calc.exe"
+        #expect(NetworkDiagnostics.windowsSetupPowerShell(for: invalid) == nil)
+
+        let script = NetworkDiagnostics.windowsSetupPowerShell(for: AppConfig())
+        #expect(script != nil)
+        #expect(script?.contains("$ErrorActionPreference = 'Stop'") == true)
+        #expect(script?.contains("$_.Status -eq 'Up'") == true)
+        #expect(script?.contains("$adapters.Count -ne 1") == true)
+        #expect(script?.contains("-AddressFamily IPv4") == true)
     }
 }

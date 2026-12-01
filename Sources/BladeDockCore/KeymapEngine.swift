@@ -1,5 +1,115 @@
 import Foundation
 
+/// Device-dependent and aggregate macOS CGEventFlags bitmasks (from IOKit/hidsystem/IOLLEvent.h).
+public enum RawModifierFlags {
+    public static let shift: UInt64 = 0x0002_0000
+    public static let control: UInt64 = 0x0004_0000
+    public static let alternate: UInt64 = 0x0008_0000
+    public static let command: UInt64 = 0x0010_0000
+
+    public static let leftControl: UInt64 = 0x0000_0001
+    public static let leftShift: UInt64 = 0x0000_0002
+    public static let rightShift: UInt64 = 0x0000_0004
+    public static let leftCommand: UInt64 = 0x0000_0008
+    public static let rightCommand: UInt64 = 0x0000_0010
+    public static let leftAlternate: UInt64 = 0x0000_0020
+    public static let rightAlternate: UInt64 = 0x0000_0040
+    public static let rightControl: UInt64 = 0x0000_2000
+
+    private static let remappableMask: UInt64 =
+        control | alternate | command
+        | leftControl | rightControl
+        | leftAlternate | rightAlternate
+        | leftCommand | rightCommand
+
+    /// Atomically remaps both aggregate and side-specific left/right modifier bits so SDL
+    /// never sees stale side bits on a remapped key.
+    public static func remap(_ rawFlags: UInt64, profile: KeymapProfile) -> UInt64 {
+        guard profile != .passthrough else { return rawFlags }
+
+        var result = rawFlags & ~remappableMask
+        let hasCtrl = (rawFlags & control) != 0
+        let hasLCtrl = (rawFlags & leftControl) != 0
+        let hasRCtrl = (rawFlags & rightControl) != 0
+
+        let hasAlt = (rawFlags & alternate) != 0
+        let hasLAlt = (rawFlags & leftAlternate) != 0
+        let hasRAlt = (rawFlags & rightAlternate) != 0
+
+        let hasCmd = (rawFlags & command) != 0
+        let hasLCmd = (rawFlags & leftCommand) != 0
+        let hasRCmd = (rawFlags & rightCommand) != 0
+
+        switch profile {
+        case .passthrough:
+            return rawFlags
+
+        case .razerPhysical:
+            // Control stays Control; Option <-> Command (both aggregate and left/right bits).
+            if hasCtrl { result |= control }
+            if hasLCtrl { result |= leftControl }
+            if hasRCtrl { result |= rightControl }
+
+            if hasAlt { result |= command }
+            if hasLAlt { result |= leftCommand }
+            if hasRAlt { result |= rightCommand }
+
+            if hasCmd { result |= alternate }
+            if hasLCmd { result |= leftAlternate }
+            if hasRCmd { result |= rightAlternate }
+
+        case .macShortcuts:
+            // Option stays Option; Command <-> Control (both aggregate and left/right bits).
+            if hasAlt { result |= alternate }
+            if hasLAlt { result |= leftAlternate }
+            if hasRAlt { result |= rightAlternate }
+
+            if hasCmd { result |= control }
+            if hasLCmd { result |= leftControl }
+            if hasRCmd { result |= rightControl }
+
+            if hasCtrl { result |= command }
+            if hasLCtrl { result |= leftCommand }
+            if hasRCtrl { result |= rightCommand }
+        }
+
+        return result
+    }
+}
+
+public struct SyntheticKeyStep: Equatable, Sendable {
+    public let kind: KeyEventKind
+    public let keyCode: UInt16
+    public let rawFlags: UInt64
+
+    public init(kind: KeyEventKind, keyCode: UInt16, rawFlags: UInt64) {
+        self.kind = kind
+        self.keyCode = keyCode
+        self.rawFlags = rawFlags
+    }
+}
+
+/// Ordered SDL-compatible Ctrl+Option+Shift+Z ungrab sequence for Moonlight-qt on macOS.
+/// SDL updates its tracked modifier state on `flagsChanged` events before processing `keyDown`.
+public enum MoonlightUngrabSequence {
+    public static let steps: [SyntheticKeyStep] = {
+        let ctrl = RawModifierFlags.control | RawModifierFlags.leftControl
+        let ctrlOpt = ctrl | RawModifierFlags.alternate | RawModifierFlags.leftAlternate
+        let ctrlOptShift = ctrlOpt | RawModifierFlags.shift | RawModifierFlags.leftShift
+
+        return [
+            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftControl, rawFlags: ctrl),
+            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftOption, rawFlags: ctrlOpt),
+            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftShift, rawFlags: ctrlOptShift),
+            SyntheticKeyStep(kind: .keyDown, keyCode: MacKeyCode.z, rawFlags: ctrlOptShift),
+            SyntheticKeyStep(kind: .keyUp, keyCode: MacKeyCode.z, rawFlags: ctrlOptShift),
+            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftShift, rawFlags: ctrlOpt),
+            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftOption, rawFlags: ctrl),
+            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftControl, rawFlags: 0)
+        ]
+    }()
+}
+
 public struct ModifierMask: OptionSet, Equatable, Hashable, Sendable {
     public let rawValue: UInt64
 

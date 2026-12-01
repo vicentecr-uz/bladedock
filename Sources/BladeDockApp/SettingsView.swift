@@ -292,8 +292,7 @@ private struct RazerSetupTab: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Button(copied ? "Copied" : "Copy PowerShell") {
-                            model.copyWindowsSetupScript()
-                            copied = true
+                            copied = model.copyWindowsSetupScript()
                         }
                     }
                 }

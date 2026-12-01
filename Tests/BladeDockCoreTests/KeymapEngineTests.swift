@@ -144,4 +144,39 @@ struct KeymapEngineTests {
         )
         #expect(up == .suppress)
     }
+
+    @Test func rawModifierFlagsRemapsSideSpecificBitsCleanly() {
+        // Right Command pressed in razerPhysical must become Right Option ONLY (no stale RCMD, no LALT).
+        let rightCmdRaw = RawModifierFlags.command | RawModifierFlags.rightCommand
+        let mappedRazer = RawModifierFlags.remap(rightCmdRaw, profile: .razerPhysical)
+        #expect((mappedRazer & RawModifierFlags.alternate) != 0)
+        #expect((mappedRazer & RawModifierFlags.rightAlternate) != 0)
+        #expect((mappedRazer & RawModifierFlags.leftAlternate) == 0)
+        #expect((mappedRazer & RawModifierFlags.command) == 0)
+        #expect((mappedRazer & RawModifierFlags.rightCommand) == 0)
+
+        // Left Command + Left Shift in macShortcuts must become Left Control + Left Shift ONLY.
+        let leftCmdShift = RawModifierFlags.command | RawModifierFlags.leftCommand | RawModifierFlags.shift | RawModifierFlags.leftShift
+        let mappedMac = RawModifierFlags.remap(leftCmdShift, profile: .macShortcuts)
+        #expect((mappedMac & RawModifierFlags.control) != 0)
+        #expect((mappedMac & RawModifierFlags.leftControl) != 0)
+        #expect((mappedMac & RawModifierFlags.rightControl) == 0)
+        #expect((mappedMac & RawModifierFlags.shift) != 0)
+        #expect((mappedMac & RawModifierFlags.leftShift) != 0)
+        #expect((mappedMac & RawModifierFlags.command) == 0)
+        #expect((mappedMac & RawModifierFlags.leftCommand) == 0)
+    }
+
+    @Test func ungrabSequenceEmitsFullSDLModifierFlagsChangedAndZ() {
+        let steps = MoonlightUngrabSequence.steps
+        #expect(steps.count == 8)
+        #expect(steps[0].kind == .flagsChanged && steps[0].keyCode == MacKeyCode.leftControl)
+        #expect(steps[1].kind == .flagsChanged && steps[1].keyCode == MacKeyCode.leftOption)
+        #expect(steps[2].kind == .flagsChanged && steps[2].keyCode == MacKeyCode.leftShift)
+        #expect(steps[3].kind == .keyDown && steps[3].keyCode == MacKeyCode.z)
+        #expect(steps[4].kind == .keyUp && steps[4].keyCode == MacKeyCode.z)
+        #expect(steps[5].kind == .flagsChanged && steps[5].keyCode == MacKeyCode.leftShift)
+        #expect(steps[6].kind == .flagsChanged && steps[6].keyCode == MacKeyCode.leftOption)
+        #expect(steps[7].kind == .flagsChanged && steps[7].keyCode == MacKeyCode.leftControl && steps[7].rawFlags == 0)
+    }
 }
