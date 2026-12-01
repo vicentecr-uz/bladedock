@@ -227,7 +227,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         macCableIP: String = "10.0.0.1",
         cableHostIP: String = "10.0.0.2",
         cableSubnetMask: String = "255.255.255.0",
-        cableMTU: Int = 9000,
+        cableMTU: Int = 1500,
         remoteHost: String = "",
         hostAppName: String = "Desktop",
         transportPreference: TransportPreference = .auto,
@@ -238,7 +238,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         customWidth: Int = 2560,
         customHeight: Int = 1600,
         fps: Int = 120,
-        cableBitrateKbps: Int = 150_000,
+        cableBitrateKbps: Int = 80_000,
         remoteBitrateKbps: Int = 35_000,
         yuv444: Bool = true,
         hdr: Bool = false,
@@ -320,15 +320,28 @@ public struct AppConfig: Codable, Equatable, Sendable {
 }
 
 public struct AppConfigStore: Sendable {
-    private static let storageKey = "com.vicentecruz.bladedock.config.v1"
+    private static let storageKey = "com.vicentecruz.bladedock.config.v2"
+    private static let legacyV1StorageKey = "com.vicentecruz.bladedock.config.v1"
 
     public static func load(from defaults: UserDefaults = .standard) -> AppConfig {
-        guard let data = defaults.data(forKey: storageKey),
-              let decoded = try? JSONDecoder().decode(AppConfig.self, from: data)
-        else {
-            return AppConfig()
+        if let data = defaults.data(forKey: storageKey),
+           let decoded = try? JSONDecoder().decode(AppConfig.self, from: data)
+        {
+            return decoded
         }
-        return decoded
+
+        if let legacyData = defaults.data(forKey: legacyV1StorageKey),
+           var decoded = try? JSONDecoder().decode(AppConfig.self, from: legacyData)
+        {
+            // v1 hardcoded cableMTU = 9000 with no UI control; migrate to the 1500 default.
+            if decoded.cableMTU == 9000 {
+                decoded.cableMTU = 1500
+            }
+            save(decoded, to: defaults)
+            return decoded
+        }
+
+        return AppConfig()
     }
 
     public static func save(_ config: AppConfig, to defaults: UserDefaults = .standard) {
