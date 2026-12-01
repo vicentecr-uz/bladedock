@@ -28,7 +28,7 @@ index 151c69c..5950ae6 100644
  
      void notifyFocusLost();
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..5787791 100644
+index 40c1e59..a329720 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -580,6 +580,7 @@ Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *prefere
@@ -48,7 +48,7 @@ index 40c1e59..5787791 100644
                        m_Computer->isNvidiaServerSoftware,
                        m_App.id, &m_StreamConfig,
                        enableGameOptimizations,
-@@ -1716,6 +1717,75 @@ bool Session::startConnectionAsync()
+@@ -1716,6 +1717,77 @@ bool Session::startConnectionAsync()
      return true;
  }
  
@@ -83,9 +83,11 @@ index 40c1e59..5787791 100644
 +    m_StreamConfig.height = height;
 +
 +    // Each connection needs fresh input encryption keys
-+    RAND_bytes(reinterpret_cast<unsigned char*>(m_StreamConfig.remoteInputAesKey),
-+               sizeof(m_StreamConfig.remoteInputAesKey));
-+    RAND_bytes(reinterpret_cast<unsigned char*>(m_StreamConfig.remoteInputAesIv), 4);
++    if (RAND_bytes(reinterpret_cast<unsigned char*>(m_StreamConfig.remoteInputAesKey),
++                   sizeof(m_StreamConfig.remoteInputAesKey)) != 1 ||
++        RAND_bytes(reinterpret_cast<unsigned char*>(m_StreamConfig.remoteInputAesIv), 4) != 1) {
++        return false;
++    }
 +
 +    // LiStartConnection() filled in a stub for the push callback last time
 +    if (m_VideoCallbacks.capabilities & CAPABILITY_PULL_RENDERER) {
@@ -124,7 +126,7 @@ index 40c1e59..5787791 100644
  void Session::flushWindowEvents()
  {
      // Pump events to ensure all pending OS events are posted
-@@ -1962,8 +2032,38 @@ void Session::exec()
+@@ -1962,8 +2034,38 @@ void Session::exec()
  
      // Hijack this thread to be the SDL main thread. We have to do this
      // because we want to suspend all Qt processing until the stream is over.
