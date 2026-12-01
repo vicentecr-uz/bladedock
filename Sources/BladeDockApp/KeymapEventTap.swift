@@ -196,7 +196,12 @@ final class KeymapEventTap {
         }
 
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        let modifiers = Self.modifierMask(from: event.flags)
+        // Read physical HID modifier state for keyDown/keyUp so an earlier rewritten flagsChanged
+        // (e.g. Option -> Command in Razer Physical) never prevents Snap-Out (⌃⌥Esc) from matching.
+        let sourceFlags = (kind == .flagsChanged)
+            ? event.flags
+            : CGEventSource.flagsState(.hidSystemState)
+        let modifiers = Self.modifierMask(from: sourceFlags)
         let action = engine.process(
             KeyEventInput(kind: kind, keyCode: keyCode, modifiers: modifiers),
             config: config
@@ -216,7 +221,7 @@ final class KeymapEventTap {
         case let .rewrite(newKeyCode, _):
             event.setIntegerValueField(.keyboardEventKeycode, value: Int64(newKeyCode))
             event.flags = CGEventFlags(
-                rawValue: RawModifierFlags.remap(event.flags.rawValue, profile: config.profile)
+                rawValue: RawModifierFlags.remap(sourceFlags.rawValue, profile: config.profile)
             )
             return true
         }

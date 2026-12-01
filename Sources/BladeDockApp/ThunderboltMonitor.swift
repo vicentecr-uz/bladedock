@@ -38,7 +38,6 @@ final class ThunderboltMonitor {
     private var pollTask: Task<Void, Never>?
     private var lastCableConnected = false
     private var refreshGeneration: UInt64 = 0
-    private var latestBridgeInterface: NWInterface?
     private var configProvider: @MainActor () -> AppConfig
     private var onUpdate: @MainActor (ThunderboltBridgeStatus, ConnectionState, Bool) -> Void
 
@@ -54,14 +53,9 @@ final class ThunderboltMonitor {
         guard pathMonitor == nil else { return }
 
         let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { [weak self] path in
-            let bridgeIface = path.availableInterfaces.first {
-                $0.name == NetworkDiagnostics.thunderboltDeviceName
-            }
+        monitor.pathUpdateHandler = { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.latestBridgeInterface = bridgeIface
-                await self.refreshNow()
+                await self?.refreshNow()
             }
         }
         monitor.start(queue: DispatchQueue(label: "com.vicentecruz.bladedock.netmonitor"))
@@ -86,19 +80,21 @@ final class ThunderboltMonitor {
         refreshGeneration &+= 1
         let generation = refreshGeneration
         let config = configProvider()
-        let bridgeInterface = latestBridgeInterface
         let bridge = await Task.detached(priority: .utility) {
             Self.inspectThunderboltBridge()
         }.value
 
-        // Require an active bridge0 link AND bind the probe to bridge0 so Wi-Fi/VPN can never fake a cable hit.
+        // Require an active bridge0 link AND bind the probe to bridge0 via IP_BOUND_IF
+        // so Wi-Fi/VPN can never fake a cable hit (NWPathMonitor omits gateway-less interfaces like bridge0).
         let cableReachable: Bool
         if bridge.serviceEnabled,
            bridge.interfaceActive,
-           let bridgeInterface,
            !config.cableHostIP.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
-            cableReachable = await Self.probeApolloHost(config.cableHostIP, requiredInterface: bridgeInterface)
+            cableReachable = await Self.probeApolloHost(
+                config.cableHostIP,
+                requiredInterfaceName: NetworkDiagnostics.thunderboltDeviceName
+            )
         } else {
             cableReachable = false
         }
@@ -109,7 +105,7 @@ final class ThunderboltMonitor {
         } else if cableReachable {
             state = .cableConnected(host: config.cableHostIP)
         } else if !config.remoteHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  await Self.probeApolloHost(config.remoteHost, requiredInterface: nil)
+                  await Self.probeApolloHost(config.remoteHost, requiredInterfaceName: nil)
         {
             state = .remoteConnected(host: config.remoteHost)
         } else {
@@ -163,16 +159,48 @@ final class ThunderboltMonitor {
 
     private nonisolated static func probeApolloHost(
         _ host: String,
-        requiredInterface: NWInterface?
+        requiredInterfaceName: String?
     ) async -> Bool {
         let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
 
         // Apollo/Sunshine listens on TCP 47989 (HTTP) and 47984 (HTTPS).
-        if await probeTCP(host: trimmed, port: NetworkDiagnostics.apolloHTTPPort, requiredInterface: requiredInterface) {
+        if let interfaceName = requiredInterfaceName {
+            if await probeTCPBoundToInterface(
+                host: trimmed,
+                port: NetworkDiagnostics.apolloHTTPPort,
+                interfaceName: interfaceName
+            ) {
+                return true
+            }
+            return await probeTCPBoundToInterface(
+                host: trimmed,
+                port: NetworkDiagnostics.apolloHTTPSPort,
+                interfaceName: interfaceName
+            )
+        }
+
+        if await probeTCP(host: trimmed, port: NetworkDiagnostics.apolloHTTPPort) {
             return true
         }
-        return await probeTCP(host: trimmed, port: NetworkDiagnostics.apolloHTTPSPort, requiredInterface: requiredInterface)
+        return await probeTCP(host: trimmed, port: NetworkDiagnostics.apolloHTTPSPort)
+    }
+
+    private nonisolated static func probeTCPBoundToInterface(
+        host: String,
+        port: UInt16,
+        interfaceName: String
+    ) async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let reachable = NetworkDiagnostics.probeTCPBoundToInterface(
+                    host: host,
+                    port: port,
+                    interfaceName: interfaceName
+                )
+                continuation.resume(returning: reachable)
+            }
+        }
     }
 
     private final class ProbeGate: @unchecked Sendable {
@@ -200,17 +228,13 @@ final class ThunderboltMonitor {
 
     private nonisolated static func probeTCP(
         host: String,
-        port: UInt16,
-        requiredInterface: NWInterface?
+        port: UInt16
     ) async -> Bool {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { return false }
 
         return await withCheckedContinuation { continuation in
             let queue = DispatchQueue(label: "com.vicentecruz.bladedock.probe.\(port)")
             let parameters = NWParameters.tcp
-            if let requiredInterface {
-                parameters.requiredInterface = requiredInterface
-            }
             let connection = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters)
             let gate = ProbeGate(connection: connection, continuation: continuation)
 

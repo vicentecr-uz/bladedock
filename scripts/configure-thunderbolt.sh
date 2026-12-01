@@ -3,7 +3,7 @@ set -euo pipefail
 
 MAC_IP="${1:-10.0.0.1}"
 SUBNET="${2:-255.255.255.0}"
-MTU="${3:-9000}"
+MTU="${3:-1500}"
 
 echo "Configuring Thunderbolt Bridge (${MAC_IP} / ${SUBNET}, MTU ${MTU})..."
 sudo /usr/sbin/networksetup -setnetworkserviceenabled "Thunderbolt Bridge" on

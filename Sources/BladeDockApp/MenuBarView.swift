@@ -4,7 +4,6 @@ import SwiftUI
 
 struct MenuBarView: View {
     @Bindable var model: AppModel
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -86,8 +85,8 @@ struct MenuBarView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 4) {
-                MenuActionRow(title: "Open Dock Window", systemImage: "macwindow") {
-                    openWindow(id: "zen-stage")
+                MenuActionRow(title: "Open BladeDock…", systemImage: "gearshape") {
+                    openWindow(id: "main")
                     NSApp.activate(ignoringOtherApps: true)
                 }
                 MenuActionRow(title: "Mount 2 TB Drive", systemImage: "externaldrive.connected.to.line.below") {
@@ -95,10 +94,6 @@ struct MenuBarView: View {
                 }
                 MenuActionRow(title: "Open Moonlight", systemImage: "display") {
                     model.openMoonlightApp()
-                }
-                MenuActionRow(title: "Settings…", systemImage: "gearshape") {
-                    openSettings()
-                    NSApp.activate(ignoringOtherApps: true)
                 }
                 MenuActionRow(title: "Quit BladeDock", systemImage: "power") {
                     NSApp.terminate(nil)

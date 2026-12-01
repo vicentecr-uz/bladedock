@@ -6,20 +6,82 @@ struct SettingsView: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        TabView {
-            GeneralSettingsTab(model: model)
-                .tabItem { Label("General", systemImage: "cable.connector") }
+        VStack(spacing: 0) {
+            compactHeader
+            Divider()
+            TabView {
+                GeneralSettingsTab(model: model)
+                    .tabItem { Label("General", systemImage: "cable.connector") }
 
-            DisplaySettingsTab(model: model)
-                .tabItem { Label("Display", systemImage: "display") }
+                DisplaySettingsTab(model: model)
+                    .tabItem { Label("Display", systemImage: "display") }
 
-            KeymapSettingsTab(model: model)
-                .tabItem { Label("Keymap", systemImage: "keyboard") }
+                KeymapSettingsTab(model: model)
+                    .tabItem { Label("Keymap", systemImage: "keyboard") }
 
-            RazerSetupTab(model: model)
-                .tabItem { Label("Razer Setup", systemImage: "checklist") }
+                RazerSetupTab(model: model)
+                    .tabItem { Label("Razer Setup", systemImage: "checklist") }
+            }
         }
-        .frame(width: 560, height: 500)
+        .frame(width: 560, height: 560)
+    }
+
+    private var compactHeader: some View {
+        HStack(spacing: 12) {
+            Image(systemName: model.connectionState.symbolName)
+                .font(.title3)
+                .foregroundStyle(headerStatusColor)
+                .frame(width: 24)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Razer Blade 15")
+                    .font(.headline)
+                Text(model.connectionState.title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if model.isStreamRunning {
+                Button("Focus Windows") {
+                    model.connect(displayModeOverride: nil)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+
+                Button("Disconnect", role: .destructive) {
+                    model.disconnect()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            } else {
+                Button("Connect") {
+                    model.connect(displayModeOverride: nil)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+
+            Button {
+                model.refreshDiagnostics()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless)
+            .help("Refresh status")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private var headerStatusColor: Color {
+        switch model.connectionState {
+        case .cableConnected: .green
+        case .remoteConnected: .blue
+        case .waitingForCable: .secondary
+        case .bridgeDisabled: .orange
+        }
     }
 }
 

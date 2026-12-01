@@ -26,9 +26,7 @@ final class AppModel {
     var isMoonlightInstalled: Bool = MoonlightLauncher.isInstalled()
     var hasAccessibilityPermission: Bool = KeymapEventTap.hasAccessibilityPermission(prompt: false)
     var isKeymapTapActive: Bool = false
-    var isInputHooked: Bool = false
     var isStreamRunning: Bool = false
-    var activeStreamUsesRelativeMouse: Bool = false
     var lastError: String?
     var activePairingPIN: String?
 
@@ -41,9 +39,6 @@ final class AppModel {
         self.config = loaded
         self.keymapTap = KeymapEventTap(config: loaded.keymap)
 
-        self.keymapTap.onHookStateChanged = { [weak self] hooked in
-            self?.isInputHooked = hooked
-        }
         self.keymapTap.onSnapOut = { [weak self] in
             self?.snapOutToMac()
         }
@@ -122,7 +117,7 @@ final class AppModel {
             displayModeOverride: displayModeOverride
         )
 
-        launchProcess(command, trackAsStream: true, relativeMouse: !config.absoluteMouse)
+        launchProcess(command, trackAsStream: true)
     }
 
     func disconnect() {
@@ -131,7 +126,6 @@ final class AppModel {
         }
         streamProcess = nil
         isStreamRunning = false
-        activeStreamUsesRelativeMouse = false
     }
 
     func openMoonlightApp() {
@@ -181,7 +175,7 @@ final class AppModel {
         return nil
     }
 
-    private func launchProcess(_ command: MoonlightCommand, trackAsStream: Bool, relativeMouse: Bool = false) {
+    private func launchProcess(_ command: MoonlightCommand, trackAsStream: Bool) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: command.executablePath)
         process.arguments = command.arguments
@@ -191,7 +185,6 @@ final class AppModel {
                 if trackAsStream, self.streamProcess === terminated {
                     self.streamProcess = nil
                     self.isStreamRunning = false
-                    self.activeStreamUsesRelativeMouse = false
                 }
             }
         }
@@ -201,7 +194,6 @@ final class AppModel {
             if trackAsStream {
                 streamProcess = process
                 isStreamRunning = true
-                activeStreamUsesRelativeMouse = relativeMouse
             }
         } catch {
             lastError = error.localizedDescription

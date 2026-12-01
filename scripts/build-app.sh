@@ -58,7 +58,13 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-echo "Ad-hoc signing ${APP_BUNDLE}..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+SIGN_IDENTITY="${BLADEDOCK_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')}"
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  echo "Signing ${APP_BUNDLE} with ${SIGN_IDENTITY}..."
+  codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
+else
+  echo "Ad-hoc signing ${APP_BUNDLE}..."
+  codesign --force --deep --sign - "$APP_BUNDLE"
+fi
 
 echo "Done: ${APP_BUNDLE}"
