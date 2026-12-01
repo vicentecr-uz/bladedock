@@ -275,6 +275,7 @@ private struct KeymapSettingsTab: View {
 private struct RazerSetupTab: View {
     @Bindable var model: AppModel
     @State private var copied = false
+    @State private var copyError: String?
 
     var body: some View {
         Form {
@@ -293,11 +294,12 @@ private struct RazerSetupTab: View {
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
                             Button(copied ? "Copied" : "Copy PowerShell") {
-                                copied = model.copyWindowsSetupScript()
+                                copyError = model.copyWindowsSetupScript()
+                                copied = (copyError == nil)
                             }
                         }
-                        if let error = model.lastError {
-                            Text(error)
+                        if let copyError {
+                            Text(copyError)
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         }
@@ -305,6 +307,7 @@ private struct RazerSetupTab: View {
                 }
                 .onChange(of: model.config.cableHostIP) {
                     copied = false
+                    copyError = nil
                 }
                 LabeledContent("4. Pair Once") {
                     HStack(spacing: 8) {

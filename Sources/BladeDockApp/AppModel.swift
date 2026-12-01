@@ -169,16 +169,14 @@ final class AppModel {
         NSWorkspace.shared.open(url)
     }
 
-    @discardableResult
-    func copyWindowsSetupScript() -> Bool {
-        lastError = nil
+    /// Copies the Razer PowerShell setup script. Returns nil on success, or a validation error message.
+    func copyWindowsSetupScript() -> String? {
         guard let script = NetworkDiagnostics.windowsSetupPowerShell(for: config) else {
-            lastError = "Razer Cable IP must be a valid IPv4 address before copying PowerShell."
-            return false
+            return "Razer Cable IP must be a valid IPv4 address."
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(script, forType: .string)
-        return true
+        return nil
     }
 
     private func launchProcess(_ command: MoonlightCommand, trackAsStream: Bool) {
@@ -210,17 +208,20 @@ final class AppModel {
         if let pid = streamProcess?.processIdentifier,
            let running = NSRunningApplication(processIdentifier: pid)
         {
+            running.unhide()
             running.activate()
             return
         }
-        let apps = NSRunningApplication.runningApplications(
+        if let first = NSRunningApplication.runningApplications(
             withBundleIdentifier: MoonlightLauncher.bundleIdentifier
-        )
-        apps.first?.activate()
+        ).first {
+            first.unhide()
+            first.activate()
+        }
     }
 
     func snapOutToMac() {
-        keymapTap.releaseToMac()
+        keymapTap.releaseToMac(targetPID: streamProcess?.processIdentifier)
     }
 
     private func syncKeymapTapState() {

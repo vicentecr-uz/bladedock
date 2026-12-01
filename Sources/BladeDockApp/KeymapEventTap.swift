@@ -99,12 +99,17 @@ final class KeymapEventTap {
         runLoopSource = nil
     }
 
-    /// Idempotently releases focus back to the previous macOS app (or Finder), which triggers
-    /// SDL_WINDOWEVENT_FOCUS_LOST in Moonlight without risking a capture-toggle inversion.
-    func releaseToMac() {
+    /// Idempotently hides the Moonlight stream app and activates the previous macOS app (or Finder).
+    /// Hiding guarantees Moonlight stops receiving pointer and keyboard events in both windowed
+    /// absolute-mouse mode and borderless/fullscreen mode without risking a capture-toggle inversion.
+    func releaseToMac(targetPID: pid_t? = nil) {
         engine.reset()
         isTargetFrontmost = false
         onHookStateChanged?(false)
+
+        if let moonlightApp = resolveMoonlightApp(targetPID: targetPID) {
+            moonlightApp.hide()
+        }
 
         if let previous = previousMacApp, !previous.isTerminated {
             previous.unhide()
@@ -113,6 +118,18 @@ final class KeymapEventTap {
             finder.unhide()
             finder.activate()
         }
+    }
+
+    private func resolveMoonlightApp(targetPID: pid_t?) -> NSRunningApplication? {
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.bundleIdentifier == MoonlightLauncher.bundleIdentifier
+        {
+            return front
+        }
+        if let targetPID, let app = NSRunningApplication(processIdentifier: targetPID), !app.isTerminated {
+            return app
+        }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: MoonlightLauncher.bundleIdentifier).first
     }
 
     private func installWorkspaceObserver() {
