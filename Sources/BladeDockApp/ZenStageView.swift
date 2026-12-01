@@ -27,7 +27,6 @@ struct ZenStageView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color(red: 0.055, green: 0.06, blue: 0.075)
-                .ignoresSafeArea()
 
             // Main viewport canvas with thin Zen-style 6pt outer frame
             canvasSurface
@@ -81,6 +80,7 @@ struct ZenStageView: View {
         }
         .background(ZenWindowAccessor(showTrafficLights: showTopBar))
         .frame(minWidth: 760, minHeight: 480)
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     private var canvasSurface: some View {
@@ -448,6 +448,7 @@ private struct ZenWindowAccessor: NSViewRepresentable {
         guard let window else { return }
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(red: 0.055, green: 0.06, blue: 0.075, alpha: 1.0)
 
