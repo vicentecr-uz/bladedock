@@ -31,6 +31,8 @@ final class AppModel {
     var activePairingPIN: String?
 
     private var streamProcess: Process?
+    private var activeStreamHost: String?
+    private var didQuitActiveStream: Bool = false
     private let keymapTap: KeymapEventTap
     private var monitor: ThunderboltMonitor?
 
@@ -117,15 +119,23 @@ final class AppModel {
             displayModeOverride: displayModeOverride
         )
 
+        activeStreamHost = target.host
+        didQuitActiveStream = false
         launchProcess(command, trackAsStream: true)
     }
 
     func disconnect() {
+        let hostToQuit = activeStreamHost
+            ?? config.resolvedHost(cableReachable: connectionState.isCableReady)?.host
         if let process = streamProcess, process.isRunning {
             process.terminate()
         }
         streamProcess = nil
         isStreamRunning = false
+        if let hostToQuit {
+            quitHostSessionOnce(host: hostToQuit)
+        }
+        activeStreamHost = nil
     }
 
     func openMoonlightApp() {
@@ -183,8 +193,13 @@ final class AppModel {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if trackAsStream, self.streamProcess === terminated {
+                    let hostToQuit = self.activeStreamHost
                     self.streamProcess = nil
                     self.isStreamRunning = false
+                    self.activeStreamHost = nil
+                    if let hostToQuit {
+                        self.quitHostSessionOnce(host: hostToQuit)
+                    }
                 }
             }
         }
@@ -197,6 +212,31 @@ final class AppModel {
             }
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    private func quitHostSessionOnce(host: String) {
+        guard !didQuitActiveStream, MoonlightLauncher.isInstalled() else { return }
+        didQuitActiveStream = true
+
+        let command = MoonlightLauncher.quitCommand(host: host)
+        let quitProcess = Process()
+        quitProcess.executableURL = URL(fileURLWithPath: command.executablePath)
+        quitProcess.arguments = command.arguments
+        quitProcess.standardOutput = FileHandle.nullDevice
+        quitProcess.standardError = FileHandle.nullDevice
+
+        do {
+            try quitProcess.run()
+            // Cap wait so an already-unplugged cable never leaves a lingering Moonlight CLI helper.
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                if quitProcess.isRunning {
+                    quitProcess.terminate()
+                }
+            }
+        } catch {
+            // Best-effort cleanup; ignore if host is already unreachable.
         }
     }
 

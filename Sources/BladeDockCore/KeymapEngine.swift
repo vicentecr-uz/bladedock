@@ -163,6 +163,7 @@ public enum KeyEventAction: Equatable, Sendable {
     case suppress
     case snapOut
     case rewrite(keyCode: UInt16, modifiers: ModifierMask)
+    case rewriteAsFlagsChanged(keyCode: UInt16, modifiers: ModifierMask)
 }
 
 /// Pure, stateful event translator that guarantees matching keyUp events for every rewritten keyDown.
@@ -202,6 +203,32 @@ public struct KeymapEngine: Sendable {
             if event.kind == .keyUp, suppressedKeys.remove(event.keyCode) != nil {
                 return .suppress
             }
+        }
+
+        // Normalize Logitech Options+ modifier-only mouse macros, which emit keyDown with keyCode 0xFFFF
+        // and aggregate modifier flags on press (dropped by macOS before reaching Moonlight/SDL), followed
+        // by flagsChanged with keyCode 0 and cleared flags on release.
+        if event.kind == .keyDown && event.keyCode == MacKeyCode.invalidSynthetic {
+            let prev = previousFlagsModifiers
+            let added = event.modifiers.subtracting(prev)
+            let delta = event.modifiers.symmetricDifference(prev)
+            previousFlagsModifiers = event.modifiers
+            if let inferredKeyCode = Self.inferredModifierKeyCode(delta: added)
+                ?? Self.inferredModifierKeyCode(delta: delta)
+                ?? Self.inferredModifierKeyCode(delta: event.modifiers)
+            {
+                if config.enabled {
+                    let mappedKeyCode = transformModifierKeyCode(
+                        inferredKeyCode,
+                        profile: config.profile,
+                        overrides: config.customOverrides
+                    )
+                    let mappedModifiers = transformModifiers(event.modifiers, profile: config.profile)
+                    return .rewriteAsFlagsChanged(keyCode: mappedKeyCode, modifiers: mappedModifiers)
+                }
+                return .rewriteAsFlagsChanged(keyCode: inferredKeyCode, modifiers: event.modifiers)
+            }
+            return .suppress
         }
 
         // Normalize synthetic modifier-only flagsChanged events with keyCode 0 (e.g. Logi Options+

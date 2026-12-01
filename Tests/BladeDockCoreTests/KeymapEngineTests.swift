@@ -245,6 +245,37 @@ struct KeymapEngineTests {
         #expect(decoded.useStandardFunctionKeys == true)
         #expect(decoded.profile == .razerPhysical)
     }
+
+    @Test func logiOptionsPlusKeyDown0xFFFFConvertsToFlagsChangedAndMatchesRelease() {
+        var engine = KeymapEngine()
+        let config = KeymapConfig(profile: .razerPhysical)
+
+        // Exact sequence captured from Logi Options+ MX Master 3S Forward button mapped to Shift:
+        let shiftDown = engine.process(
+            KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.invalidSynthetic, modifiers: [.shift]),
+            config: config
+        )
+        #expect(shiftDown == .rewriteAsFlagsChanged(keyCode: MacKeyCode.leftShift, modifiers: [.shift]))
+
+        let shiftUp = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: []),
+            config: config
+        )
+        #expect(shiftUp == .rewrite(keyCode: MacKeyCode.leftShift, modifiers: []))
+
+        // Exact sequence captured from Logi Options+ MX Master 3S Back button mapped to Control:
+        let ctrlDown = engine.process(
+            KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.invalidSynthetic, modifiers: [.control]),
+            config: config
+        )
+        #expect(ctrlDown == .rewriteAsFlagsChanged(keyCode: MacKeyCode.leftControl, modifiers: [.control]))
+
+        let ctrlUp = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: []),
+            config: config
+        )
+        #expect(ctrlUp == .rewrite(keyCode: MacKeyCode.leftControl, modifiers: []))
+    }
 }
 
 private extension RawModifierFlags {

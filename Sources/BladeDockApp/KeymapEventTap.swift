@@ -17,6 +17,7 @@ final class KeymapEventTap {
     private(set) var previousMacApp: NSRunningApplication?
     var onHookStateChanged: (@MainActor (Bool) -> Void)?
     var onSnapOut: (@MainActor () -> Void)?
+    static var isPreviewCapturing: Bool = false
 
     var isRunning: Bool { eventTap != nil }
 
@@ -185,8 +186,8 @@ final class KeymapEventTap {
         }
 
         // Validate current focus synchronously so keys arriving mid-app-switch never leak a rewrite.
-        let currentlyFrontmost =
-            NSWorkspace.shared.frontmostApplication?.bundleIdentifier == MoonlightLauncher.bundleIdentifier
+        let frontBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let currentlyFrontmost = (frontBundleID == MoonlightLauncher.bundleIdentifier)
         if isTargetFrontmost != currentlyFrontmost {
             if !currentlyFrontmost {
                 engine.reset()
@@ -196,7 +197,24 @@ final class KeymapEventTap {
             onHookStateChanged?(currentlyFrontmost)
         }
 
-        guard currentlyFrontmost else {
+        // Allow BladeDock's own Key Preview box to observe Logi Options+ synthetic keyDown(0xFFFF)
+        // mouse modifier presses before macOS drops them between session and annotated taps.
+        if !currentlyFrontmost {
+            if Self.isPreviewCapturing,
+               frontBundleID == Bundle.main.bundleIdentifier,
+               type == .keyDown,
+               UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == MacKeyCode.invalidSynthetic
+            {
+                let remappedFlags = RawModifierFlags.remap(event.flags.rawValue, profile: .passthrough)
+                if let synthetic = makeSyntheticFlagsChanged(
+                    keyCode: 0,
+                    rawFlags: remappedFlags,
+                    targetPID: event.getIntegerValueField(.eventTargetUnixProcessID)
+                ) {
+                    synthetic.tapPostEvent(proxy)
+                    return false
+                }
+            }
             return true
         }
 
@@ -209,9 +227,10 @@ final class KeymapEventTap {
         }
 
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-        // Read physical HID modifier state for keyDown/keyUp so an earlier rewritten flagsChanged
+        // Read physical HID modifier state for normal keyDown/keyUp so an earlier rewritten flagsChanged
         // (e.g. Option -> Command in Razer Physical) never prevents Snap-Out (⌃⌥Esc) from matching.
-        let sourceFlags = (kind == .flagsChanged)
+        // Synthetic modifier presses (flagsChanged and Logi Options+ keyDown 0xFFFF) carry their flags on the event.
+        let sourceFlags = (kind == .flagsChanged || keyCode == MacKeyCode.invalidSynthetic)
             ? event.flags
             : CGEventSource.flagsState(.hidSystemState)
         let modifiers = Self.modifierMask(from: sourceFlags)
@@ -243,7 +262,35 @@ final class KeymapEventTap {
                 rawValue: RawModifierFlags.remap(sourceFlags.rawValue, profile: activeProfile)
             )
             return true
+        case let .rewriteAsFlagsChanged(newKeyCode, _):
+            let activeProfile: KeymapProfile = config.enabled ? config.profile : .passthrough
+            let remappedFlags = RawModifierFlags.remap(sourceFlags.rawValue, profile: activeProfile)
+            if let synthetic = makeSyntheticFlagsChanged(
+                keyCode: newKeyCode,
+                rawFlags: remappedFlags,
+                targetPID: event.getIntegerValueField(.eventTargetUnixProcessID)
+            ) {
+                synthetic.tapPostEvent(proxy)
+                return false
+            }
+            return false
         }
+    }
+
+    private func makeSyntheticFlagsChanged(
+        keyCode: UInt16,
+        rawFlags: UInt64,
+        targetPID: Int64
+    ) -> CGEvent? {
+        guard let synthetic = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) else {
+            return nil
+        }
+        synthetic.type = .flagsChanged
+        synthetic.flags = CGEventFlags(rawValue: rawFlags)
+        if targetPID > 0 {
+            synthetic.setIntegerValueField(.eventTargetUnixProcessID, value: targetPID)
+        }
+        return synthetic
     }
 
     static func modifierMask(from flags: CGEventFlags) -> ModifierMask {
