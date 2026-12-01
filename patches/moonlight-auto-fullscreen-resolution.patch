@@ -1,0 +1,175 @@
+diff --git a/app/Info.plist b/app/Info.plist
+index 24980b7..84bb107 100644
+--- a/app/Info.plist
++++ b/app/Info.plist
+@@ -47,9 +47,9 @@
+ 		<string>_nvstream._tcp</string>
+ 	</array>
+ 	<key>CFBundleVersion</key>
+-	<string>VERSION</string>
++	<string>6.2.0</string>
+ 	<key>CFBundleShortVersionString</key>
+-	<string>VERSION</string>
++	<string>6.2.0</string>
+ 	<key>CFBundleDisplayName</key>
+ 	<string>Moonlight</string>
+     <key>LSApplicationCategoryType</key>
+diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
+index 151c69c..5950ae6 100644
+--- a/app/streaming/input/input.h
++++ b/app/streaming/input/input.h
+@@ -134,6 +134,8 @@ public:
+ 
+     void raiseAllKeys();
+ 
++    void setStreamDimensions(int width, int height) { m_StreamWidth = width; m_StreamHeight = height; }
++
+     void notifyMouseLeave();
+ 
+     void notifyFocusLost();
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index 40c1e59..473a27f 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -580,6 +580,7 @@ Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *prefere
+       m_FlushingWindowEventsRef(0),
+       m_ShouldExit(false),
+       m_AsyncConnectionSuccess(false),
++      m_ForceLaunch(false),
+       m_PortTestResults(0),
+       m_OpusDecoder(nullptr),
+       m_AudioRenderer(nullptr),
+@@ -1611,7 +1612,7 @@ bool Session::startConnectionAsync()
+ 
+     try {
+         NvHTTP http(m_Computer);
+-        http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
++        http.startApp(m_Computer->currentGameId != 0 && !m_ForceLaunch ? "resume" : "launch",
+                       m_Computer->isNvidiaServerSoftware,
+                       m_App.id, &m_StreamConfig,
+                       enableGameOptimizations,
+@@ -1716,6 +1717,64 @@ bool Session::startConnectionAsync()
+     return true;
+ }
+ 
++// Restarts the stream at a new resolution without destroying the window.
++// Must be called on the main thread from within the exec() loop.
++bool Session::restartConnection(int width, int height)
++{
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
++                "Restarting stream at %dx%d",
++                width, height);
++
++    m_InputHandler->raiseAllKeys();
++
++    // The decoder must be destroyed before LiStopConnection()
++    SDL_LockMutex(m_DecoderLock);
++    delete m_VideoDecoder;
++    m_VideoDecoder = nullptr;
++    SDL_UnlockMutex(m_DecoderLock);
++
++    LiStopConnection();
++
++    // Sunshine and Apollo only size the host display when the app launches,
++    // so a resume would just scale the old resolution into the new one.
++    try {
++        NvHTTP http(m_Computer);
++        http.quitApp();
++    } catch (const GfeHttpResponseException&) {
++    } catch (const QtNetworkReplyException&) {
++    }
++
++    m_StreamConfig.width = width;
++    m_StreamConfig.height = height;
++
++    // LiStartConnection() filled in a stub for the push callback last time
++    if (m_VideoCallbacks.capabilities & CAPABILITY_PULL_RENDERER) {
++        m_VideoCallbacks.submitDecodeUnit = nullptr;
++    }
++
++    // Keep the window responsive while the new connection starts
++    m_ForceLaunch = true;
++    AsyncConnectionStartThread thread(this);
++    thread.start();
++    while (!thread.wait(10)) {
++        SDL_PumpEvents();
++        SDL_FlushEvents(SDL_KEYDOWN, SDL_MULTIGESTURE);
++    }
++    m_ForceLaunch = false;
++
++    if (!m_AsyncConnectionSuccess) {
++        return false;
++    }
++
++    m_InputHandler->setStreamDimensions(width, height);
++
++    // Recreate the decoder for the new video size on the existing window
++    SDL_Event event = {};
++    event.type = SDL_RENDER_DEVICE_RESET;
++    SDL_PushEvent(&event);
++    return true;
++}
++
+ void Session::flushWindowEvents()
+ {
+     // Pump events to ensure all pending OS events are posted
+@@ -1962,8 +2021,38 @@ void Session::exec()
+ 
+     // Hijack this thread to be the SDL main thread. We have to do this
+     // because we want to suspend all Qt processing until the stream is over.
++    // When enabled, a full-screen stream is restarted in place to match the shape of its display
++    bool autoResolution = qEnvironmentVariableIntValue("ML_AUTO_FULLSCREEN_RESOLUTION") != 0;
++    Uint32 nextAutoResolutionCheck = 0;
++    int pendingAutoHeight = 0;
++
+     SDL_Event event;
+     for (;;) {
++        if (autoResolution && SDL_TICKS_PASSED(SDL_GetTicks(), nextAutoResolutionCheck)) {
++            nextAutoResolutionCheck = SDL_GetTicks() + 500;
++
++            int targetHeight = m_StreamConfig.height;
++            if (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN) {
++                int windowWidth, windowHeight;
++                SDL_GetWindowSize(m_Window, &windowWidth, &windowHeight);
++                targetHeight = (int)SDL_roundf(m_StreamConfig.width * (float)windowHeight / windowWidth / 16) * 16;
++            }
++
++            if (targetHeight == m_StreamConfig.height) {
++                pendingAutoHeight = 0;
++            }
++            else if (targetHeight != pendingAutoHeight) {
++                // Wait for a second matching sample so the full-screen transition can settle
++                pendingAutoHeight = targetHeight;
++            }
++            else {
++                pendingAutoHeight = 0;
++                if (!restartConnection(m_StreamConfig.width, targetHeight)) {
++                    goto DispatchDeferredCleanup;
++                }
++            }
++        }
++
+ #if SDL_VERSION_ATLEAST(2, 0, 18) && !defined(STEAM_LINK)
+         // SDL 2.0.18 has a proper wait event implementation that uses platform
+         // support to block on events rather than polling on Windows, macOS, X11,
+diff --git a/app/streaming/session.h b/app/streaming/session.h
+index 53ac9e0..b54b9b1 100644
+--- a/app/streaming/session.h
++++ b/app/streaming/session.h
+@@ -148,6 +148,8 @@ private:
+ 
+     bool startConnectionAsync();
+ 
++    bool restartConnection(int width, int height);
++
+     bool validateLaunch(SDL_Window* testWindow);
+ 
+     void emitLaunchWarning(QString text);
+@@ -266,6 +268,7 @@ private:
+     bool m_ShouldExit;
+ 
+     bool m_AsyncConnectionSuccess;
++    bool m_ForceLaunch;
+     int m_PortTestResults;
+ 
+     int m_ActiveVideoFormat;

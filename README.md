@@ -62,6 +62,19 @@ Press `⌃⌥Esc` to hand the keyboard back to macOS without closing the stream.
 
 `10.0.0.1` (Mac) and `10.0.0.2` (PC) are defaults. If they clash with your network, change **Mac Cable IP** and **Razer Cable IP** under **General → Connection** before step 2, then use **Razer Setup → Copy PowerShell** to get the Windows script with your addresses filled in.
 
+## Automatic resolution
+
+The default **Automatic** resolution sizes the stream to the shape of the Mac's main screen when it connects (2560 wide, for example 2560×1600 on a MacBook or 2560×1440 on a 16:9 monitor).
+
+Stock Moonlight cannot change resolution during a stream, so moving it full screen onto a screen with a different shape leaves black bars. To have the stream re-fit itself, install the patched Moonlight:
+
+```bash
+brew install qt
+scripts/build-moonlight.sh
+```
+
+This builds Moonlight 6.2.0 with [`patches/moonlight-auto-fullscreen-resolution.patch`](patches/moonlight-auto-fullscreen-resolution.patch) and replaces `/Applications/Moonlight.app`. When the stream goes full screen on a differently shaped screen, it restarts inside the same window at the matching resolution; expect a few seconds of black. The host quits and relaunches the app to resize its display, so Windows may rearrange open windows. The patch is a change to Moonlight and is covered by Moonlight's GPLv3 licence.
+
 ## Keyboard layouts
 
 Under **Keymap → Profile**:
