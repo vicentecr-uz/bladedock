@@ -38,20 +38,26 @@ public enum StreamDisplayMode: String, Codable, CaseIterable, Sendable, Identifi
 }
 
 public enum DisplayPreset: String, Codable, CaseIterable, Sendable, Identifiable {
+    case automatic
     case floatingCompact
     case floatingLarge
     case retinaScaled
     case retinaNative16
+    case qhdWide
+    case uhdWide
     case custom
 
     public var id: String { rawValue }
 
     public var label: String {
         switch self {
+        case .automatic: "Automatic"
         case .floatingCompact: "1920 × 1200 (Compact 16:10)"
         case .floatingLarge: "2560 × 1600 (Large 16:10)"
         case .retinaScaled: "3024 × 1964 (Scaled Retina)"
         case .retinaNative16: "3456 × 2234 (16\" MBP Native)"
+        case .qhdWide: "2560 × 1440 (QHD 16:9)"
+        case .uhdWide: "3840 × 2160 (4K 16:9)"
         case .custom: "Custom"
         }
     }
@@ -62,7 +68,9 @@ public enum DisplayPreset: String, Codable, CaseIterable, Sendable, Identifiable
         case .floatingLarge: (2560, 1600)
         case .retinaScaled: (3024, 1964)
         case .retinaNative16: (3456, 2234)
-        case .custom: nil
+        case .qhdWide: (2560, 1440)
+        case .uhdWide: (3840, 2160)
+        case .automatic, .custom: nil
         }
     }
 }
@@ -249,7 +257,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
         autoLaunchOnCable: Bool = true,
         smbSharePath: String = "Blade2TB",
         displayMode: StreamDisplayMode = .windowed,
-        displayPreset: DisplayPreset = .floatingLarge,
+        displayPreset: DisplayPreset = .automatic,
         customWidth: Int = 2560,
         customHeight: Int = 1600,
         fps: Int = 120,
@@ -297,8 +305,19 @@ public struct AppConfig: Codable, Equatable, Sendable {
     }
 
     public var resolvedResolution: (width: Int, height: Int) {
+        resolution(forScreenAspect: nil)
+    }
+
+    /// `screenAspect` is the usable width ÷ height of the screen the stream opens on; only `.automatic` uses it.
+    public func resolution(forScreenAspect screenAspect: Double?) -> (width: Int, height: Int) {
         if let preset = displayPreset.dimensions {
             return preset
+        }
+        if displayPreset == .automatic {
+            // Fixed 2560 width keeps encoder load near the tested 2560×1600; ultrawide screens get fewer rows.
+            // Must match the rounding in patches/moonlight-auto-fullscreen-resolution.patch.
+            guard let screenAspect, screenAspect > 0 else { return (2560, 1600) }
+            return (2560, Int((2560 / screenAspect / 16).rounded()) * 16)
         }
         return (max(640, customWidth), max(480, customHeight))
     }

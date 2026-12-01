@@ -133,7 +133,9 @@ final class AppModel {
             config: config,
             host: target.host,
             route: target.route,
-            displayModeOverride: displayModeOverride
+            displayModeOverride: displayModeOverride,
+            // Moonlight opens on the main screen; its fullscreen Space sits below the notch.
+            screenAspect: NSScreen.screens.first.map { Double($0.frame.width / ($0.frame.height - $0.safeAreaInsets.top)) }
         )
 
         activeStreamHost = target.host
@@ -209,6 +211,9 @@ final class AppModel {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: command.executablePath)
         process.arguments = command.arguments
+        if !command.environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(command.environment) { $1 }
+        }
         process.terminationHandler = { [weak self] terminated in
             let terminatedPID = terminated.processIdentifier
             Task { @MainActor [weak self] in

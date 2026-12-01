@@ -3,10 +3,12 @@ import Foundation
 public struct MoonlightCommand: Equatable, Sendable {
     public let executablePath: String
     public let arguments: [String]
+    public let environment: [String: String]
 
-    public init(executablePath: String, arguments: [String]) {
+    public init(executablePath: String, arguments: [String], environment: [String: String] = [:]) {
         self.executablePath = executablePath
         self.arguments = arguments
+        self.environment = environment
     }
 }
 
@@ -23,9 +25,10 @@ public enum MoonlightLauncher {
         host: String,
         route: ActiveRoute,
         displayModeOverride: StreamDisplayMode? = nil,
+        screenAspect: Double? = nil,
         executablePath: String = defaultExecutablePath
     ) -> MoonlightCommand {
-        let resolution = config.resolvedResolution
+        let resolution = config.resolution(forScreenAspect: screenAspect)
         let mode = displayModeOverride ?? config.displayMode
         let bitrate = route == .cable ? config.cableBitrateKbps : config.remoteBitrateKbps
 
@@ -54,7 +57,9 @@ public enum MoonlightLauncher {
             args.insert(contentsOf: ["--video-decoder", "auto"], at: 10)
         }
 
-        return MoonlightCommand(executablePath: executablePath, arguments: args)
+        // Read by the Moonlight build from scripts/build-moonlight.sh; stock Moonlight ignores it.
+        let environment = config.displayPreset == .automatic ? ["ML_AUTO_FULLSCREEN_RESOLUTION": "1"] : [:]
+        return MoonlightCommand(executablePath: executablePath, arguments: args, environment: environment)
     }
 
     public static func pairCommand(
