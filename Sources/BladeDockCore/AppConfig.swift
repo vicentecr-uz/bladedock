@@ -42,6 +42,8 @@ public enum DisplayPreset: String, Codable, CaseIterable, Sendable, Identifiable
     case floatingLarge
     case retinaScaled
     case retinaNative16
+    case qhdWide
+    case uhdWide
     case custom
 
     public var id: String { rawValue }
@@ -52,6 +54,8 @@ public enum DisplayPreset: String, Codable, CaseIterable, Sendable, Identifiable
         case .floatingLarge: "2560 × 1600 (Large 16:10)"
         case .retinaScaled: "3024 × 1964 (Scaled Retina)"
         case .retinaNative16: "3456 × 2234 (16\" MBP Native)"
+        case .qhdWide: "2560 × 1440 (QHD 16:9)"
+        case .uhdWide: "3840 × 2160 (4K 16:9)"
         case .custom: "Custom"
         }
     }
@@ -62,6 +66,8 @@ public enum DisplayPreset: String, Codable, CaseIterable, Sendable, Identifiable
         case .floatingLarge: (2560, 1600)
         case .retinaScaled: (3024, 1964)
         case .retinaNative16: (3456, 2234)
+        case .qhdWide: (2560, 1440)
+        case .uhdWide: (3840, 2160)
         case .custom: nil
         }
     }

@@ -63,6 +63,12 @@ struct MoonlightLauncherTests {
         #expect(!cmd.arguments.contains("--video-decoder"))
     }
 
+    @Test func passesWidescreenPresetResolution() {
+        let config = AppConfig(cableHostIP: "10.0.0.2", displayPreset: .qhdWide)
+        let cmd = MoonlightLauncher.streamCommand(config: config, host: "10.0.0.2", route: .cable)
+        #expect(cmd.arguments.contains("2560x1440"))
+    }
+
     @Test func resolvesAutoTransportRoute() {
         let config = AppConfig(
             cableHostIP: "10.0.0.2",
