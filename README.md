@@ -15,14 +15,14 @@ BladeDock adds what is missing between them:
 - Falls back to a remote host (for example over Tailscale) when the cable is not connected.
 - Mounts a Windows share in Finder over the cable.
 
-It was built for a Razer Blade 15, so the interface says "Razer" in a few places. Nothing in it is Razer-specific: it should work with any Windows PC that has a Thunderbolt 3/4 or USB4 port, but only the Blade 15 has been tested.
+It was built for a Razer Blade 15, so the interface says "Razer" in a few places. Nothing in it is Razer-specific: it should work with any Windows PC whose Thunderbolt or USB4 port supports host-to-host networking, but only the Blade 15 has been tested.
 
 ## What you need
 
 | | |
 |---|---|
 | Mac | Thunderbolt port, macOS 14 or later, Xcode command line tools with Swift 6 |
-| Windows PC | Thunderbolt 3/4 or USB4 port, Windows 10 or 11, a GPU with a hardware video encoder |
+| Windows PC | Thunderbolt 3/4 or USB4 port that supports host-to-host networking (a network adapter appears in Windows when the Mac is connected), Windows 10 or 11, a GPU with a hardware video encoder |
 | Cable | A certified Thunderbolt 3 or 4 cable. A plain USB-C cable will not create the network link |
 | Mac software | [Moonlight](https://moonlight-stream.org/) installed at `/Applications/Moonlight.app` (tested with 6.2.0) |
 | Windows software | [Apollo](https://github.com/ClassicOldSong/Apollo/releases) |
@@ -54,7 +54,7 @@ Follow [`docs/WINDOWS-SETUP.md`](docs/WINDOWS-SETUP.md): give the PC's Thunderbo
 
 ### 4. Connect
 
-Plug in the cable. The status changes from **Waiting for Cable** to **Connected via Thunderbolt**, and **Connect** opens the Windows desktop. Turn on **Auto-launch on Cable Plug-in** to skip the click.
+Plug in the cable. The status changes from **Waiting for Cable** to **Connected via Thunderbolt** and, because **Auto-launch on Cable Plug-in** is on by default, the Windows desktop opens. If you turned that off, click **Connect**.
 
 Press `⌃⌥Esc` to hand the keyboard back to macOS without closing the stream.
 
@@ -76,7 +76,10 @@ Under **Keymap → Profile**:
 
 ## Troubleshooting
 
-- **Stuck on "Waiting for Cable".** From the Mac, run `ping -c 3 10.0.0.2`. No reply means the link or the Windows static IP is wrong; redo step 3. A reply means Apollo is not running or the Windows firewall is blocking it on that network.
+- **Stuck on "Waiting for Cable".** BladeDock needs a TCP connection to Apollo (port `47989` or `47984`) over the Thunderbolt Bridge. Check in order, using your PC's cable IP if you changed it:
+  1. `ifconfig bridge0` shows `status: active` and your Mac cable IP. If not, the cable or the Mac bridge is the problem.
+  2. `route -n get 10.0.0.2` shows `interface: bridge0`. If it shows Wi-Fi or a VPN, the Mac bridge has no address in that subnet.
+  3. `nc -z -G 2 10.0.0.2 47989` succeeds. If not, the Windows static IP is wrong, Apollo is not running, or the Windows firewall is blocking Apollo on that network.
 - **"Thunderbolt Bridge Off".** The network service is disabled. Use **Configure**, or enable *Thunderbolt Bridge* in System Settings → Network.
 - **Moonlight shows as missing.** BladeDock only looks in `/Applications/Moonlight.app`.
 - **Keys are not remapped.** Check that Accessibility is granted and that **Keymap → Active While Moonlight Is Focused** is on.

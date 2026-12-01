@@ -28,15 +28,17 @@ Write-Host "Thunderbolt ready on '$($adapter.Name)' at 10.0.0.2/24 (Private prof
 
 Leave the default gateway blank so Wi-Fi/Ethernet keeps internet access.
 
-Quick check from the Mac (optional): `ping -c 3 10.0.0.2` should return <1 ms.
+The script stops unless it finds exactly one connected adapter with "Thunderbolt" or "USB4" in its name or description. If it finds none, the PC's port may not support host-to-host networking. If yours is named differently or there are several, set it by hand: **Settings → Network & internet → Advanced network settings**, pick the adapter that appears when the cable is plugged in, and set IPv4 to manual with address `10.0.0.2`, mask `255.255.255.0` and no gateway. Then set that network's profile to **Private**.
+
+Quick check from the Mac (optional): `ping -c 3 10.0.0.2` gets replies. Windows may block ping even when the link is fine.
 
 ## 3. Install Apollo on Windows
 
 1. Download the latest Windows installer from [ClassicOldSong/Apollo Releases](https://github.com/ClassicOldSong/Apollo/releases).
 2. Install Apollo with its bundled **Virtual Display Driver** enabled.
 3. Open Apollo's web UI (`https://localhost:47990`), create a local login, and confirm:
-   - Under **Configuration → Audio/Video**: a hardware encoder is selected (NVENC on NVIDIA, AMF on AMD, Quick Sync on Intel).
-   - Under **Applications → Desktop**: **Always use Virtual Display** enabled (turns off the PC's built-in screen while docked and matches the resolution and refresh rate BladeDock asks for).
+   - Under **Applications → Desktop**: **Always create Virtual Display** enabled, so the stream matches the resolution and refresh rate BladeDock asks for. Which screens stay on while docked is up to Windows display settings.
+   - Leave the encoder on automatic. If you need to override it, use **Configuration → Advanced → Force a Specific Encoder**; a hardware encoder must belong to the GPU the display is connected to.
 
 ## 4. Pair once
 
@@ -49,10 +51,10 @@ After pairing once, plugging in the cable opens the Windows desktop on your Mac 
 
 1. On the PC, share a folder or drive root via **Properties → Sharing → Advanced Sharing** and note the share name.
 2. On the Mac, enter that name in **BladeDock → General → Storage → SMB Share Name** (the default is `Blade2TB`).
-3. Click **Mount 2 TB Drive** in the menu-bar panel to mount `smb://10.0.0.2/<share name>` in Finder.
+3. Click **Mount 2 TB Drive** in the menu-bar panel to mount `smb://<PC cable IP>/<share name>` in Finder.
 
 ## 6. Optional: Remote access while away
 
-1. Install [Tailscale](https://tailscale.com/download/windows) on the PC and sign in with the same account as your Mac.
+1. Install [Tailscale](https://tailscale.com/download/windows) on both the PC and the Mac and sign both in to the same tailnet.
 2. Set Windows power settings on AC power so the PC never sleeps when plugged in (`Lid close action → Do nothing` if keeping it closed, or leave open slightly for cooling).
-3. Paste the PC's Tailscale IP/hostname into **BladeDock → Settings → General → Remote / Tailscale Host**. BladeDock automatically uses Thunderbolt when plugged in and Tailscale when away.
+3. Paste the PC's Tailscale IP/hostname into **BladeDock → General → Connection → Remote / Tailscale Host** and leave **Route** on **Auto (Cable → Remote)**. BladeDock then uses Thunderbolt when plugged in and Tailscale when away.
