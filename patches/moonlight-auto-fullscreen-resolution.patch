@@ -28,7 +28,7 @@ index 151c69c..5950ae6 100644
  
      void notifyFocusLost();
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59..473a27f 100644
+index 40c1e59..d1ccce6 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -580,6 +580,7 @@ Session::Session(NvComputer* computer, NvApp& app, StreamingPreferences *prefere
@@ -48,7 +48,7 @@ index 40c1e59..473a27f 100644
                        m_Computer->isNvidiaServerSoftware,
                        m_App.id, &m_StreamConfig,
                        enableGameOptimizations,
-@@ -1716,6 +1717,64 @@ bool Session::startConnectionAsync()
+@@ -1716,6 +1717,74 @@ bool Session::startConnectionAsync()
      return true;
  }
  
@@ -82,6 +82,11 @@ index 40c1e59..473a27f 100644
 +    m_StreamConfig.width = width;
 +    m_StreamConfig.height = height;
 +
++    // Each connection needs fresh input encryption keys
++    RAND_bytes(reinterpret_cast<unsigned char*>(m_StreamConfig.remoteInputAesKey),
++               sizeof(m_StreamConfig.remoteInputAesKey));
++    RAND_bytes(reinterpret_cast<unsigned char*>(m_StreamConfig.remoteInputAesIv), 4);
++
 +    // LiStartConnection() filled in a stub for the push callback last time
 +    if (m_VideoCallbacks.capabilities & CAPABILITY_PULL_RENDERER) {
 +        m_VideoCallbacks.submitDecodeUnit = nullptr;
@@ -93,9 +98,14 @@ index 40c1e59..473a27f 100644
 +    thread.start();
 +    while (!thread.wait(10)) {
 +        SDL_PumpEvents();
-+        SDL_FlushEvents(SDL_KEYDOWN, SDL_MULTIGESTURE);
++        SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);
 +    }
 +    m_ForceLaunch = false;
++
++    // If we were asked to quit meanwhile, don't leave the app we just launched running on the host
++    if (SDL_HasEvent(SDL_QUIT)) {
++        m_Preferences->quitAppAfter = true;
++    }
 +
 +    if (!m_AsyncConnectionSuccess) {
 +        return false;
@@ -113,7 +123,7 @@ index 40c1e59..473a27f 100644
  void Session::flushWindowEvents()
  {
      // Pump events to ensure all pending OS events are posted
-@@ -1962,8 +2021,38 @@ void Session::exec()
+@@ -1962,8 +2031,38 @@ void Session::exec()
  
      // Hijack this thread to be the SDL main thread. We have to do this
      // because we want to suspend all Qt processing until the stream is over.
