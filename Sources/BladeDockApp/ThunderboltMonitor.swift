@@ -1,6 +1,7 @@
 import BladeDockCore
 import Foundation
 import Network
+import SystemConfiguration
 
 enum ConnectionState: Equatable, Sendable {
     case bridgeDisabled
@@ -37,6 +38,8 @@ final class ThunderboltMonitor {
     private var pathMonitor: NWPathMonitor?
     private var pollTask: Task<Void, Never>?
     private var lastCableConnected = false
+    private var linkStore: SCDynamicStore?
+    private var linkUpAwaitingHost = false
     private var refreshGeneration: UInt64 = 0
     private var configProvider: @MainActor () -> AppConfig
     private var onUpdate: @MainActor (ThunderboltBridgeStatus, ConnectionState, Bool) -> Void
@@ -61,10 +64,33 @@ final class ThunderboltMonitor {
         monitor.start(queue: DispatchQueue(label: "com.vicentecruz.bladedock.netmonitor"))
         self.pathMonitor = monitor
 
+        // NWPathMonitor never reports bridge0, so watch its link/IP keys directly for instant plug/unplug updates.
+        var context = SCDynamicStoreContext(
+            version: 0,
+            info: Unmanaged.passUnretained(self).toOpaque(),
+            retain: nil,
+            release: nil,
+            copyDescription: nil
+        )
+        if let store = SCDynamicStoreCreate(nil, "BladeDock" as CFString, { _, _, info in
+            guard let info else { return }
+            let address = UInt(bitPattern: info)
+            Task { @MainActor in
+                guard let pointer = UnsafeRawPointer(bitPattern: address) else { return }
+                await Unmanaged<ThunderboltMonitor>.fromOpaque(pointer).takeUnretainedValue().refreshNow()
+            }
+        }, &context) {
+            let pattern = "State:/Network/Interface/\(NetworkDiagnostics.thunderboltDeviceName)/.*"
+            SCDynamicStoreSetNotificationKeys(store, nil, [pattern] as CFArray)
+            SCDynamicStoreSetDispatchQueue(store, .main)
+            linkStore = store
+        }
+
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshNow()
-                try? await Task.sleep(for: .seconds(4))
+                // Link is up but the host has not answered yet: poll fast until it does.
+                try? await Task.sleep(for: .seconds(self?.linkUpAwaitingHost == true ? 1 : 4))
             }
         }
     }
@@ -74,6 +100,10 @@ final class ThunderboltMonitor {
         pathMonitor = nil
         pollTask?.cancel()
         pollTask = nil
+        if let linkStore {
+            SCDynamicStoreSetDispatchQueue(linkStore, nil)
+        }
+        linkStore = nil
     }
 
     func refreshNow() async {
@@ -115,6 +145,7 @@ final class ThunderboltMonitor {
         // Discard stale refreshes that finished after a newer refresh started.
         guard generation == refreshGeneration else { return }
 
+        linkUpAwaitingHost = bridge.serviceEnabled && bridge.interfaceActive && !cableReachable
         let didJustConnectCable = cableReachable && !lastCableConnected
         lastCableConnected = cableReachable
         onUpdate(bridge, state, didJustConnectCable)
