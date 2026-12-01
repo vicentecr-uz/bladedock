@@ -33,8 +33,11 @@ final class AppModel {
     private var streamProcess: Process?
     private var activeStreamHost: String?
     private var didQuitActiveStream: Bool = false
+    private var helperPIDs: Set<pid_t> = []
     private let keymapTap: KeymapEventTap
     private var monitor: ThunderboltMonitor?
+    nonisolated(unsafe) private var appLaunchObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var appTerminateObserver: NSObjectProtocol?
 
     init() {
         let loaded = AppConfigStore.load()
@@ -55,6 +58,7 @@ final class AppModel {
                 self.connectionState = state
                 self.isMoonlightInstalled = MoonlightLauncher.isInstalled()
                 self.hasAccessibilityPermission = KeymapEventTap.hasAccessibilityPermission(prompt: false)
+                self.syncStreamRunningState()
                 self.syncKeymapTapState()
 
                 if didJustConnectCable && self.config.autoLaunchOnCable && !self.isStreamRunning {
@@ -63,8 +67,19 @@ final class AppModel {
             }
         )
 
+        installMoonlightObservers()
+        syncStreamRunningState()
         syncKeymapTapState()
         monitor?.start()
+    }
+
+    deinit {
+        if let observer = appLaunchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        if let observer = appTerminateObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
     }
 
     var isThunderboltConfigured: Bool {
@@ -74,6 +89,7 @@ final class AppModel {
     func refreshDiagnostics() {
         isMoonlightInstalled = MoonlightLauncher.isInstalled()
         hasAccessibilityPermission = KeymapEventTap.hasAccessibilityPermission(prompt: false)
+        syncStreamRunningState()
         syncKeymapTapState()
         Task {
             await monitor?.refreshNow()
@@ -102,7 +118,8 @@ final class AppModel {
             return
         }
 
-        if let existing = streamProcess, existing.isRunning {
+        if (streamProcess?.isRunning == true) || !runningMoonlightApps().isEmpty {
+            syncStreamRunningState()
             focusMoonlightWindow()
             return
         }
@@ -129,6 +146,9 @@ final class AppModel {
             ?? config.resolvedHost(cableReachable: connectionState.isCableReady)?.host
         if let process = streamProcess, process.isRunning {
             process.terminate()
+        }
+        for app in runningMoonlightApps() {
+            app.terminate()
         }
         streamProcess = nil
         isStreamRunning = false
@@ -190,14 +210,16 @@ final class AppModel {
         process.executableURL = URL(fileURLWithPath: command.executablePath)
         process.arguments = command.arguments
         process.terminationHandler = { [weak self] terminated in
+            let terminatedPID = terminated.processIdentifier
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.helperPIDs.remove(terminatedPID)
                 if trackAsStream, self.streamProcess === terminated {
                     let hostToQuit = self.activeStreamHost
                     self.streamProcess = nil
-                    self.isStreamRunning = false
                     self.activeStreamHost = nil
-                    if let hostToQuit {
+                    self.syncStreamRunningState()
+                    if let hostToQuit, !self.isStreamRunning {
                         self.quitHostSessionOnce(host: hostToQuit)
                     }
                 }
@@ -209,6 +231,8 @@ final class AppModel {
             if trackAsStream {
                 streamProcess = process
                 isStreamRunning = true
+            } else {
+                helperPIDs.insert(process.processIdentifier)
             }
         } catch {
             lastError = error.localizedDescription
@@ -225,9 +249,16 @@ final class AppModel {
         quitProcess.arguments = command.arguments
         quitProcess.standardOutput = FileHandle.nullDevice
         quitProcess.standardError = FileHandle.nullDevice
+        quitProcess.terminationHandler = { [weak self] terminated in
+            let terminatedPID = terminated.processIdentifier
+            Task { @MainActor [weak self] in
+                self?.helperPIDs.remove(terminatedPID)
+            }
+        }
 
         do {
             try quitProcess.run()
+            helperPIDs.insert(quitProcess.processIdentifier)
             // Cap wait so an already-unplugged cable never leaves a lingering Moonlight CLI helper.
             Task {
                 try? await Task.sleep(for: .seconds(5))
@@ -240,17 +271,71 @@ final class AppModel {
         }
     }
 
+    private func runningMoonlightApps() -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(
+            withBundleIdentifier: MoonlightLauncher.bundleIdentifier
+        ).filter { !$0.isTerminated && !helperPIDs.contains($0.processIdentifier) }
+    }
+
+    private func syncStreamRunningState() {
+        let running = (streamProcess?.isRunning == true) || !runningMoonlightApps().isEmpty
+        if running && !isStreamRunning {
+            // Re-attached to an existing Moonlight instance (e.g. after BladeDock restarted).
+            didQuitActiveStream = false
+        }
+        isStreamRunning = running
+    }
+
+    private func installMoonlightObservers() {
+        let nc = NSWorkspace.shared.notificationCenter
+        appLaunchObserver = nc.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == MoonlightLauncher.bundleIdentifier else { return }
+            Task { @MainActor [weak self] in
+                self?.syncStreamRunningState()
+            }
+        }
+
+        appTerminateObserver = nc.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == MoonlightLauncher.bundleIdentifier else { return }
+            let pid = app?.processIdentifier ?? 0
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let wasHelper = self.helperPIDs.remove(pid) != nil
+                guard !wasHelper else { return }
+                let wasRunning = self.isStreamRunning
+                self.syncStreamRunningState()
+                if wasRunning && !self.isStreamRunning {
+                    let hostToQuit = self.activeStreamHost
+                        ?? self.config.resolvedHost(cableReachable: self.connectionState.isCableReady)?.host
+                    self.activeStreamHost = nil
+                    if let hostToQuit {
+                        self.quitHostSessionOnce(host: hostToQuit)
+                    }
+                }
+            }
+        }
+    }
+
     private func focusMoonlightWindow() {
         if let pid = streamProcess?.processIdentifier,
-           let running = NSRunningApplication(processIdentifier: pid)
+           let running = NSRunningApplication(processIdentifier: pid),
+           !running.isTerminated
         {
             running.unhide()
             running.activate()
             return
         }
-        if let first = NSRunningApplication.runningApplications(
-            withBundleIdentifier: MoonlightLauncher.bundleIdentifier
-        ).first {
+        if let first = runningMoonlightApps().first {
             first.unhide()
             first.activate()
         }
