@@ -37,6 +37,7 @@ final class ThunderboltMonitor {
     private var pathMonitor: NWPathMonitor?
     private var pollTask: Task<Void, Never>?
     private var lastCableConnected = false
+    private var refreshGeneration: UInt64 = 0
     private var latestBridgeInterface: NWInterface?
     private var configProvider: @MainActor () -> AppConfig
     private var onUpdate: @MainActor (ThunderboltBridgeStatus, ConnectionState, Bool) -> Void
@@ -82,6 +83,8 @@ final class ThunderboltMonitor {
     }
 
     func refreshNow() async {
+        refreshGeneration &+= 1
+        let generation = refreshGeneration
         let config = configProvider()
         let bridgeInterface = latestBridgeInterface
         let bridge = await Task.detached(priority: .utility) {
@@ -112,6 +115,9 @@ final class ThunderboltMonitor {
         } else {
             state = .waitingForCable
         }
+
+        // Discard stale refreshes that finished after a newer refresh started.
+        guard generation == refreshGeneration else { return }
 
         let didJustConnectCable = cableReachable && !lastCableConnected
         lastCableConnected = cableReachable

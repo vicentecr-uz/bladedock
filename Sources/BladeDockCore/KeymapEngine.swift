@@ -77,39 +77,6 @@ public enum RawModifierFlags {
     }
 }
 
-public struct SyntheticKeyStep: Equatable, Sendable {
-    public let kind: KeyEventKind
-    public let keyCode: UInt16
-    public let rawFlags: UInt64
-
-    public init(kind: KeyEventKind, keyCode: UInt16, rawFlags: UInt64) {
-        self.kind = kind
-        self.keyCode = keyCode
-        self.rawFlags = rawFlags
-    }
-}
-
-/// Ordered SDL-compatible Ctrl+Option+Shift+Z ungrab sequence for Moonlight-qt on macOS.
-/// SDL updates its tracked modifier state on `flagsChanged` events before processing `keyDown`.
-public enum MoonlightUngrabSequence {
-    public static let steps: [SyntheticKeyStep] = {
-        let ctrl = RawModifierFlags.control | RawModifierFlags.leftControl
-        let ctrlOpt = ctrl | RawModifierFlags.alternate | RawModifierFlags.leftAlternate
-        let ctrlOptShift = ctrlOpt | RawModifierFlags.shift | RawModifierFlags.leftShift
-
-        return [
-            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftControl, rawFlags: ctrl),
-            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftOption, rawFlags: ctrlOpt),
-            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftShift, rawFlags: ctrlOptShift),
-            SyntheticKeyStep(kind: .keyDown, keyCode: MacKeyCode.z, rawFlags: ctrlOptShift),
-            SyntheticKeyStep(kind: .keyUp, keyCode: MacKeyCode.z, rawFlags: ctrlOptShift),
-            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftShift, rawFlags: ctrlOpt),
-            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftOption, rawFlags: ctrl),
-            SyntheticKeyStep(kind: .flagsChanged, keyCode: MacKeyCode.leftControl, rawFlags: 0)
-        ]
-    }()
-}
-
 public struct ModifierMask: OptionSet, Equatable, Hashable, Sendable {
     public let rawValue: UInt64
 
@@ -237,6 +204,8 @@ public struct KeymapEngine: Sendable {
         }
 
         let mappedModifiers = transformModifiers(event.modifiers, profile: config.profile)
+        // Side-specific left/right bits still need remapping when both swapped modifiers are held together.
+        let needsSideBitRemap = hasSwappedModifierBits(event.modifiers, profile: config.profile)
 
         switch event.kind {
         case .flagsChanged:
@@ -245,7 +214,7 @@ public struct KeymapEngine: Sendable {
                 profile: config.profile,
                 overrides: config.customOverrides
             )
-            if mappedKeyCode == event.keyCode && mappedModifiers == event.modifiers {
+            if mappedKeyCode == event.keyCode && mappedModifiers == event.modifiers && !needsSideBitRemap {
                 return .passThrough
             }
             return .rewrite(keyCode: mappedKeyCode, modifiers: mappedModifiers)
@@ -255,7 +224,7 @@ public struct KeymapEngine: Sendable {
             if mappedKeyCode != event.keyCode {
                 activeKeyRemaps[event.keyCode] = mappedKeyCode
             }
-            if mappedKeyCode == event.keyCode && mappedModifiers == event.modifiers {
+            if mappedKeyCode == event.keyCode && mappedModifiers == event.modifiers && !needsSideBitRemap {
                 return .passThrough
             }
             return .rewrite(keyCode: mappedKeyCode, modifiers: mappedModifiers)
@@ -264,10 +233,21 @@ public struct KeymapEngine: Sendable {
             let mappedKeyCode = activeKeyRemaps.removeValue(forKey: event.keyCode)
                 ?? customOverride(for: event.keyCode, overrides: config.customOverrides)
                 ?? event.keyCode
-            if mappedKeyCode == event.keyCode && mappedModifiers == event.modifiers {
+            if mappedKeyCode == event.keyCode && mappedModifiers == event.modifiers && !needsSideBitRemap {
                 return .passThrough
             }
             return .rewrite(keyCode: mappedKeyCode, modifiers: mappedModifiers)
+        }
+    }
+
+    private func hasSwappedModifierBits(_ input: ModifierMask, profile: KeymapProfile) -> Bool {
+        switch profile {
+        case .passthrough:
+            return false
+        case .razerPhysical:
+            return input.contains(.option) || input.contains(.command)
+        case .macShortcuts:
+            return input.contains(.command) || input.contains(.control)
         }
     }
 

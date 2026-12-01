@@ -287,14 +287,24 @@ private struct RazerSetupTab: View {
                     Link("Download Apollo", destination: URL(string: "https://github.com/ClassicOldSong/Apollo/releases")!)
                 }
                 LabeledContent("3. Static IP") {
-                    HStack(spacing: 8) {
-                        Text("\(model.config.cableHostIP) / 24")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                        Button(copied ? "Copied" : "Copy PowerShell") {
-                            copied = model.copyWindowsSetupScript()
+                    VStack(alignment: .trailing, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text("\(model.config.cableHostIP) / 24")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                            Button(copied ? "Copied" : "Copy PowerShell") {
+                                copied = model.copyWindowsSetupScript()
+                            }
+                        }
+                        if let error = model.lastError {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
                         }
                     }
+                }
+                .onChange(of: model.config.cableHostIP) {
+                    copied = false
                 }
                 LabeledContent("4. Pair Once") {
                     HStack(spacing: 8) {

@@ -99,57 +99,19 @@ final class KeymapEventTap {
         runLoopSource = nil
     }
 
-    /// Sends the full SDL-compatible modifier + Z ungrab sequence directly to the focused Moonlight
-    /// process, waits briefly for SDL to consume it, then switches focus back to the previous Mac app.
-    func releaseToMac(targetPID: pid_t? = nil) {
+    /// Idempotently releases focus back to the previous macOS app (or Finder), which triggers
+    /// SDL_WINDOWEVENT_FOCUS_LOST in Moonlight without risking a capture-toggle inversion.
+    func releaseToMac() {
         engine.reset()
+        isTargetFrontmost = false
+        onHookStateChanged?(false)
 
-        let frontApp = NSWorkspace.shared.frontmostApplication
-        let moonlightPID: pid_t?
-        if let frontApp, frontApp.bundleIdentifier == MoonlightLauncher.bundleIdentifier {
-            moonlightPID = frontApp.processIdentifier
-        } else if let targetPID,
-                  let running = NSRunningApplication(processIdentifier: targetPID),
-                  running.isActive
-        {
-            moonlightPID = targetPID
-        } else {
-            moonlightPID = nil
-        }
-
-        if let pid = moonlightPID, let source = CGEventSource(stateID: .hidSystemState) {
-            // known limit: Moonlight has no IPC ungrab command; Ctrl+Option+Shift+Z is its documented ungrab chord.
-            for step in MoonlightUngrabSequence.steps {
-                guard let event = CGEvent(
-                    keyboardEventSource: source,
-                    virtualKey: step.keyCode,
-                    keyDown: step.kind == .keyDown
-                ) else { continue }
-
-                if step.kind == .flagsChanged {
-                    event.type = .flagsChanged
-                }
-                event.flags = CGEventFlags(rawValue: step.rawFlags)
-                event.postToPid(pid)
-            }
-        }
-
-        let returnTarget = previousMacApp
-        let delayMs: UInt64 = moonlightPID != nil ? 60 : 0
-
-        Task { @MainActor [weak self] in
-            if delayMs > 0 {
-                try? await Task.sleep(for: .milliseconds(delayMs))
-            }
-            guard let self else { return }
-            self.isTargetFrontmost = false
-            self.onHookStateChanged?(false)
-
-            if let previous = returnTarget, !previous.isTerminated {
-                previous.activate()
-            } else if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
-                finder.activate()
-            }
+        if let previous = previousMacApp, !previous.isTerminated {
+            previous.unhide()
+            previous.activate()
+        } else if let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
+            finder.unhide()
+            finder.activate()
         }
     }
 

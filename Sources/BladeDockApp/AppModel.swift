@@ -220,7 +220,7 @@ final class AppModel {
     }
 
     func snapOutToMac() {
-        keymapTap.releaseToMac(targetPID: streamProcess?.processIdentifier)
+        keymapTap.releaseToMac()
     }
 
     private func syncKeymapTapState() {
