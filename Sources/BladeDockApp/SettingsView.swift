@@ -279,8 +279,6 @@ private struct KeymapSettingsTab: View {
 
                 Toggle("Use F1–F12 as Standard Function Keys", isOn: $model.config.keymap.useStandardFunctionKeys)
                 Toggle("Guard ⌘Q", isOn: $model.config.keymap.guardCmdQ)
-                Toggle("Keep ⌘Tab on macOS", isOn: $model.config.keymap.keepMacCmdTab)
-                Toggle("Keep ⌘Space on macOS", isOn: $model.config.keymap.keepMacSpotlight)
             }
 
             Section("Custom Key Remaps") {

@@ -64,21 +64,21 @@ struct KeymapEngineTests {
         #expect(up == .suppress)
     }
 
-    @Test func macCmdTabAndSpotlightPassThroughUnmodified() {
+    @Test func cmdTabAndCmdSpaceFollowActiveModifierProfile() {
         var engine = KeymapEngine()
-        let config = KeymapConfig(profile: .razerPhysical, keepMacCmdTab: true, keepMacSpotlight: true)
+        let config = KeymapConfig(profile: .razerPhysical)
 
         let cmdTab = engine.process(
             KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.tab, modifiers: [.command]),
             config: config
         )
-        #expect(cmdTab == .passThrough)
+        #expect(cmdTab == .rewrite(keyCode: MacKeyCode.tab, modifiers: [.option]))
 
         let cmdSpace = engine.process(
             KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.space, modifiers: [.command]),
             config: config
         )
-        #expect(cmdSpace == .passThrough)
+        #expect(cmdSpace == .rewrite(keyCode: MacKeyCode.space, modifiers: [.option]))
     }
 
     @Test func customOverrideMatchesKeyUpEvenIfDisabledMidPress() {
@@ -275,6 +275,37 @@ struct KeymapEngineTests {
             config: config
         )
         #expect(ctrlUp == .rewrite(keyCode: MacKeyCode.leftControl, modifiers: []))
+    }
+
+    @Test func syntheticMouseModifiersStayDirectInMacShortcutsProfile() {
+        var engine = KeymapEngine()
+        let config = KeymapConfig(profile: .macShortcuts)
+
+        // Even though Mac Shortcuts swaps physical Control -> Command (Win), synthetic mouse
+        // Back button (Control) must stay Left Control (Windows Ctrl) on both press and release.
+        let ctrlDown = engine.process(
+            KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.invalidSynthetic, modifiers: [.control]),
+            config: config
+        )
+        #expect(ctrlDown == .rewriteAsFlagsChanged(keyCode: MacKeyCode.leftControl, modifiers: [.control]))
+
+        let ctrlUp = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: []),
+            config: config
+        )
+        #expect(ctrlUp == .rewrite(keyCode: MacKeyCode.leftControl, modifiers: []))
+
+        let shiftDown = engine.process(
+            KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.invalidSynthetic, modifiers: [.shift]),
+            config: config
+        )
+        #expect(shiftDown == .rewriteAsFlagsChanged(keyCode: MacKeyCode.leftShift, modifiers: [.shift]))
+
+        let shiftUp = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: []),
+            config: config
+        )
+        #expect(shiftUp == .rewrite(keyCode: MacKeyCode.leftShift, modifiers: []))
     }
 }
 
