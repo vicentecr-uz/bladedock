@@ -277,6 +277,7 @@ private struct KeymapSettingsTab: View {
                     }
                 }
 
+                Toggle("Use F1–F12 as Standard Function Keys", isOn: $model.config.keymap.useStandardFunctionKeys)
                 Toggle("Guard ⌘Q", isOn: $model.config.keymap.guardCmdQ)
                 Toggle("Keep ⌘Tab on macOS", isOn: $model.config.keymap.keepMacCmdTab)
                 Toggle("Keep ⌘Space on macOS", isOn: $model.config.keymap.keepMacSpotlight)
@@ -470,21 +471,29 @@ private final class KeyCaptureNSView: NSView {
         let mask = modifierMask(from: event.modifierFlags)
         let input = KeyEventInput(kind: kind, keyCode: event.keyCode, modifiers: mask)
         let action = previewEngine.process(input, config: config)
-        let macLabel = "\(mask.displaySymbols)\(MacKeyCode.name(for: event.keyCode))"
+
+        // Ignore bare modifier-up releases in preview so pressing a mouse side button keeps its pressed label visible.
+        if kind == .flagsChanged && mask.isEmpty {
+            return
+        }
+
+        let inputKeyName = (kind == .flagsChanged && event.keyCode == 0)
+            ? (mask.displaySymbols.isEmpty ? "Modifier" : "Mouse \(mask.displaySymbols)")
+            : "\(mask.displaySymbols)\(MacKeyCode.name(for: event.keyCode))"
 
         switch action {
         case .passThrough:
             let winMod = mask.windowsDisplayNames
             let winLabel = winMod.isEmpty ? MacKeyCode.name(for: event.keyCode) : "\(winMod)+\(MacKeyCode.name(for: event.keyCode))"
-            onSummary?("\(macLabel) → \(winLabel)")
+            onSummary?("\(inputKeyName) → \(winLabel)")
         case .suppress:
-            onSummary?("\(macLabel) → Blocked")
+            onSummary?("\(inputKeyName) → Blocked")
         case .snapOut:
-            onSummary?("\(macLabel) → Snap Out to macOS")
+            onSummary?("\(inputKeyName) → Snap Out to macOS")
         case let .rewrite(newCode, newMask):
             let winMod = newMask.windowsDisplayNames
             let winLabel = winMod.isEmpty ? MacKeyCode.name(for: newCode) : "\(winMod)+\(MacKeyCode.name(for: newCode))"
-            onSummary?("\(macLabel) → \(winLabel)")
+            onSummary?("\(inputKeyName) → \(winLabel)")
         }
     }
 

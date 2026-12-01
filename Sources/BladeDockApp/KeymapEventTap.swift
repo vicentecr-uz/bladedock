@@ -9,6 +9,7 @@ final class KeymapEventTap {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var engine = KeymapEngine()
+    private let fnKeyController = FunctionKeyModeController()
     private var config: KeymapConfig
     private var isTargetFrontmost = false
     nonisolated(unsafe) private var workspaceObserver: NSObjectProtocol?
@@ -27,6 +28,7 @@ final class KeymapEventTap {
             self.previousMacApp = front
         }
         installWorkspaceObserver()
+        syncFunctionKeyMode()
     }
 
     deinit {
@@ -45,6 +47,7 @@ final class KeymapEventTap {
         if !newConfig.enabled {
             engine.reset()
         }
+        syncFunctionKeyMode()
     }
 
     @discardableResult
@@ -89,6 +92,7 @@ final class KeymapEventTap {
 
     func stop() {
         engine.reset()
+        fnKeyController.restoreIfNeeded()
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
@@ -105,6 +109,7 @@ final class KeymapEventTap {
     func releaseToMac(targetPID: pid_t? = nil) {
         engine.reset()
         isTargetFrontmost = false
+        fnKeyController.restoreIfNeeded()
         onHookStateChanged?(false)
 
         if let moonlightApp = resolveMoonlightApp(targetPID: targetPID) {
@@ -149,9 +154,16 @@ final class KeymapEventTap {
                     self.engine.reset()
                 }
                 self.isTargetFrontmost = nowFrontmost
+                self.syncFunctionKeyMode()
                 self.onHookStateChanged?(nowFrontmost)
             }
         }
+    }
+
+    private func syncFunctionKeyMode() {
+        fnKeyController.setStandardFunctionKeysActive(
+            isTargetFrontmost && config.useStandardFunctionKeys
+        )
     }
 
     private static func isReturnableMacApp(_ app: NSRunningApplication) -> Bool {
@@ -180,6 +192,7 @@ final class KeymapEventTap {
                 engine.reset()
             }
             isTargetFrontmost = currentlyFrontmost
+            syncFunctionKeyMode()
             onHookStateChanged?(currentlyFrontmost)
         }
 
@@ -209,6 +222,11 @@ final class KeymapEventTap {
 
         switch action {
         case .passThrough:
+            if kind == .flagsChanged && RawModifierFlags.hasMissingSideBits(sourceFlags.rawValue) {
+                event.flags = CGEventFlags(
+                    rawValue: RawModifierFlags.remap(sourceFlags.rawValue, profile: .passthrough)
+                )
+            }
             return true
         case .suppress:
             return false
@@ -220,8 +238,9 @@ final class KeymapEventTap {
             return false
         case let .rewrite(newKeyCode, _):
             event.setIntegerValueField(.keyboardEventKeycode, value: Int64(newKeyCode))
+            let activeProfile: KeymapProfile = config.enabled ? config.profile : .passthrough
             event.flags = CGEventFlags(
-                rawValue: RawModifierFlags.remap(sourceFlags.rawValue, profile: config.profile)
+                rawValue: RawModifierFlags.remap(sourceFlags.rawValue, profile: activeProfile)
             )
             return true
         }

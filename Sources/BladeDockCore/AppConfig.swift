@@ -168,6 +168,7 @@ public struct KeymapConfig: Codable, Equatable, Sendable {
     public var enabled: Bool
     public var profile: KeymapProfile
     public var snapOutShortcut: SnapOutShortcut
+    public var useStandardFunctionKeys: Bool
     public var guardCmdQ: Bool
     public var keepMacCmdTab: Bool
     public var keepMacSpotlight: Bool
@@ -177,6 +178,7 @@ public struct KeymapConfig: Codable, Equatable, Sendable {
         enabled: Bool = true,
         profile: KeymapProfile = .razerPhysical,
         snapOutShortcut: SnapOutShortcut = .controlOptionEscape,
+        useStandardFunctionKeys: Bool = true,
         guardCmdQ: Bool = true,
         keepMacCmdTab: Bool = true,
         keepMacSpotlight: Bool = true,
@@ -185,10 +187,23 @@ public struct KeymapConfig: Codable, Equatable, Sendable {
         self.enabled = enabled
         self.profile = profile
         self.snapOutShortcut = snapOutShortcut
+        self.useStandardFunctionKeys = useStandardFunctionKeys
         self.guardCmdQ = guardCmdQ
         self.keepMacSpotlight = keepMacSpotlight
         self.keepMacCmdTab = keepMacCmdTab
         self.customOverrides = customOverrides
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        self.profile = try c.decodeIfPresent(KeymapProfile.self, forKey: .profile) ?? .razerPhysical
+        self.snapOutShortcut = try c.decodeIfPresent(SnapOutShortcut.self, forKey: .snapOutShortcut) ?? .controlOptionEscape
+        self.useStandardFunctionKeys = try c.decodeIfPresent(Bool.self, forKey: .useStandardFunctionKeys) ?? true
+        self.guardCmdQ = try c.decodeIfPresent(Bool.self, forKey: .guardCmdQ) ?? true
+        self.keepMacCmdTab = try c.decodeIfPresent(Bool.self, forKey: .keepMacCmdTab) ?? true
+        self.keepMacSpotlight = try c.decodeIfPresent(Bool.self, forKey: .keepMacSpotlight) ?? true
+        self.customOverrides = try c.decodeIfPresent([KeyOverride].self, forKey: .customOverrides) ?? []
     }
 }
 

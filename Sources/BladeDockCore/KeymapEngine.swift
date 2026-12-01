@@ -17,32 +17,61 @@ public enum RawModifierFlags {
     public static let rightControl: UInt64 = 0x0000_2000
 
     private static let remappableMask: UInt64 =
-        control | alternate | command
+        shift | control | alternate | command
+        | leftShift | rightShift
         | leftControl | rightControl
         | leftAlternate | rightAlternate
         | leftCommand | rightCommand
 
-    /// Atomically remaps both aggregate and side-specific left/right modifier bits so SDL
-    /// never sees stale side bits on a remapped key.
-    public static func remap(_ rawFlags: UInt64, profile: KeymapProfile) -> UInt64 {
-        guard profile != .passthrough else { return rawFlags }
+    /// Returns true if an aggregate modifier bit is set without either of its left/right device bits
+    /// (characteristic of synthetic mouse-driver modifier events like Logitech Options+).
+    public static func hasMissingSideBits(_ rawFlags: UInt64) -> Bool {
+        if (rawFlags & shift) != 0 && (rawFlags & (leftShift | rightShift)) == 0 { return true }
+        if (rawFlags & control) != 0 && (rawFlags & (leftControl | rightControl)) == 0 { return true }
+        if (rawFlags & alternate) != 0 && (rawFlags & (leftAlternate | rightAlternate)) == 0 { return true }
+        if (rawFlags & command) != 0 && (rawFlags & (leftCommand | rightCommand)) == 0 { return true }
+        return false
+    }
 
+    /// Atomically remaps both aggregate and side-specific left/right modifier bits so SDL
+    /// never sees stale side bits on a remapped key. Also populates missing left-side device
+    /// bits on synthetic modifier events (e.g. Logitech Options+ mouse buttons).
+    public static func remap(_ rawFlags: UInt64, profile: KeymapProfile) -> UInt64 {
         var result = rawFlags & ~remappableMask
+
+        let hasShift = (rawFlags & shift) != 0
+        let hasLShift = (rawFlags & leftShift) != 0 || (hasShift && (rawFlags & rightShift) == 0)
+        let hasRShift = (rawFlags & rightShift) != 0
+
         let hasCtrl = (rawFlags & control) != 0
-        let hasLCtrl = (rawFlags & leftControl) != 0
+        let hasLCtrl = (rawFlags & leftControl) != 0 || (hasCtrl && (rawFlags & rightControl) == 0)
         let hasRCtrl = (rawFlags & rightControl) != 0
 
         let hasAlt = (rawFlags & alternate) != 0
-        let hasLAlt = (rawFlags & leftAlternate) != 0
+        let hasLAlt = (rawFlags & leftAlternate) != 0 || (hasAlt && (rawFlags & rightAlternate) == 0)
         let hasRAlt = (rawFlags & rightAlternate) != 0
 
         let hasCmd = (rawFlags & command) != 0
-        let hasLCmd = (rawFlags & leftCommand) != 0
+        let hasLCmd = (rawFlags & leftCommand) != 0 || (hasCmd && (rawFlags & rightCommand) == 0)
         let hasRCmd = (rawFlags & rightCommand) != 0
+
+        if hasShift { result |= shift }
+        if hasLShift { result |= leftShift }
+        if hasRShift { result |= rightShift }
 
         switch profile {
         case .passthrough:
-            return rawFlags
+            if hasCtrl { result |= control }
+            if hasLCtrl { result |= leftControl }
+            if hasRCtrl { result |= rightControl }
+
+            if hasAlt { result |= alternate }
+            if hasLAlt { result |= leftAlternate }
+            if hasRAlt { result |= rightAlternate }
+
+            if hasCmd { result |= command }
+            if hasLCmd { result |= leftCommand }
+            if hasRCmd { result |= rightCommand }
 
         case .razerPhysical:
             // Control stays Control; Option <-> Command (both aggregate and left/right bits).
@@ -148,12 +177,14 @@ public enum KeyEventAction: Equatable, Sendable {
 public struct KeymapEngine: Sendable {
     private var activeKeyRemaps: [UInt16: UInt16] = [:]
     private var suppressedKeys: Set<UInt16> = []
+    private var previousFlagsModifiers: ModifierMask = []
 
     public init() {}
 
     public mutating func reset() {
         activeKeyRemaps.removeAll()
         suppressedKeys.removeAll()
+        previousFlagsModifiers = []
     }
 
     public mutating func process(_ event: KeyEventInput, config: KeymapConfig) -> KeyEventAction {
@@ -173,7 +204,27 @@ public struct KeymapEngine: Sendable {
             }
         }
 
+        // Normalize synthetic modifier-only flagsChanged events with keyCode 0 (e.g. Logi Options+
+        // mouse buttons mapped to Shift/Control), which SDL otherwise ignores because keyCode 0 is 'A'.
+        let normalizedKeyCode: UInt16
+        if event.kind == .flagsChanged {
+            let prev = previousFlagsModifiers
+            previousFlagsModifiers = event.modifiers
+            if event.keyCode == 0 {
+                normalizedKeyCode = Self.inferredModifierKeyCode(
+                    delta: event.modifiers.symmetricDifference(prev)
+                ) ?? event.keyCode
+            } else {
+                normalizedKeyCode = event.keyCode
+            }
+        } else {
+            normalizedKeyCode = event.keyCode
+        }
+
         guard config.enabled else {
+            if event.kind == .flagsChanged && normalizedKeyCode != event.keyCode {
+                return .rewrite(keyCode: normalizedKeyCode, modifiers: event.modifiers)
+            }
             return drainIfTracked(event) ?? .passThrough
         }
 
@@ -210,7 +261,7 @@ public struct KeymapEngine: Sendable {
         switch event.kind {
         case .flagsChanged:
             let mappedKeyCode = transformModifierKeyCode(
-                event.keyCode,
+                normalizedKeyCode,
                 profile: config.profile,
                 overrides: config.customOverrides
             )
@@ -238,6 +289,16 @@ public struct KeymapEngine: Sendable {
             }
             return .rewrite(keyCode: mappedKeyCode, modifiers: mappedModifiers)
         }
+    }
+
+    private static func inferredModifierKeyCode(delta: ModifierMask) -> UInt16? {
+        if delta.contains(.shift) { return MacKeyCode.leftShift }
+        if delta.contains(.control) { return MacKeyCode.leftControl }
+        if delta.contains(.option) { return MacKeyCode.leftOption }
+        if delta.contains(.command) { return MacKeyCode.leftCommand }
+        if delta.contains(.capsLock) { return MacKeyCode.capsLock }
+        if delta.contains(.function) { return MacKeyCode.functionKey }
+        return nil
     }
 
     private func hasSwappedModifierBits(_ input: ModifierMask, profile: KeymapProfile) -> Bool {
