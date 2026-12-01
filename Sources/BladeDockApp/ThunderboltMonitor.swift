@@ -87,10 +87,14 @@ final class ThunderboltMonitor {
         }
 
         pollTask = Task { [weak self] in
+            var tick = 0
             while !Task.isCancelled {
-                await self?.refreshNow()
-                // Link is up but the host has not answered yet: poll fast until it does.
-                try? await Task.sleep(for: .seconds(self?.linkUpAwaitingHost == true ? 1 : 4))
+                // Every 4 s normally; every second while the link is up but the host has not answered yet.
+                if tick % 4 == 0 || self?.linkUpAwaitingHost == true {
+                    await self?.refreshNow()
+                }
+                tick += 1
+                try? await Task.sleep(for: .seconds(1))
             }
         }
     }
