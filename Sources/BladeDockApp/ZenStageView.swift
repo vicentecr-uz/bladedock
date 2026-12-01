@@ -151,7 +151,7 @@ struct ZenStageView: View {
                 HStack(spacing: 14) {
                     KeycapPill(label: model.config.keymap.snapOutShortcut.label, detail: "Snap out")
                     KeycapPill(label: "\(model.config.resolvedResolution.width)×\(model.config.resolvedResolution.height)", detail: "\(model.config.fps) Hz")
-                    if !model.config.absoluteMouse && model.isStreamRunning {
+                    if model.isStreamRunning && model.activeStreamUsesRelativeMouse {
                         KeycapPill(label: "Relative Mouse", detail: "Click stream to capture")
                     } else {
                         KeycapPill(label: model.config.keymap.enabled ? "Razer Keymap" : "Keymap Off", detail: model.config.keymap.profile.shortLabel)

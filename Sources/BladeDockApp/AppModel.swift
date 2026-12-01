@@ -28,6 +28,7 @@ final class AppModel {
     var isKeymapTapActive: Bool = false
     var isInputHooked: Bool = false
     var isStreamRunning: Bool = false
+    var activeStreamUsesRelativeMouse: Bool = false
     var lastError: String?
     var activePairingPIN: String?
 
@@ -121,7 +122,7 @@ final class AppModel {
             displayModeOverride: displayModeOverride
         )
 
-        launchProcess(command, trackAsStream: true)
+        launchProcess(command, trackAsStream: true, relativeMouse: !config.absoluteMouse)
     }
 
     func disconnect() {
@@ -130,6 +131,7 @@ final class AppModel {
         }
         streamProcess = nil
         isStreamRunning = false
+        activeStreamUsesRelativeMouse = false
     }
 
     func openMoonlightApp() {
@@ -179,7 +181,7 @@ final class AppModel {
         return nil
     }
 
-    private func launchProcess(_ command: MoonlightCommand, trackAsStream: Bool) {
+    private func launchProcess(_ command: MoonlightCommand, trackAsStream: Bool, relativeMouse: Bool = false) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: command.executablePath)
         process.arguments = command.arguments
@@ -189,6 +191,7 @@ final class AppModel {
                 if trackAsStream, self.streamProcess === terminated {
                     self.streamProcess = nil
                     self.isStreamRunning = false
+                    self.activeStreamUsesRelativeMouse = false
                 }
             }
         }
@@ -198,6 +201,7 @@ final class AppModel {
             if trackAsStream {
                 streamProcess = process
                 isStreamRunning = true
+                activeStreamUsesRelativeMouse = relativeMouse
             }
         } catch {
             lastError = error.localizedDescription
