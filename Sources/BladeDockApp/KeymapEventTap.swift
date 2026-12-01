@@ -251,6 +251,13 @@ final class KeymapEventTap {
                     rawValue: RawModifierFlags.remap(sourceFlags.rawValue, profile: .passthrough)
                 )
             }
+            if config.enabled,
+               (kind == .keyDown || kind == .keyUp),
+               !modifiers.isEmpty,
+               deliverDirectlyToMoonlight(event)
+            {
+                return false
+            }
             return true
         case .suppress:
             return false
@@ -262,25 +269,21 @@ final class KeymapEventTap {
             return false
         case let .rewrite(newKeyCode, _):
             event.setIntegerValueField(.keyboardEventKeycode, value: Int64(newKeyCode))
-            let activeProfile: KeymapProfile = config.enabled ? config.profile : .passthrough
+            // Synthetic mouse-button flagsChanged (keyCode 0) stays passthrough so mouse Shift/Ctrl
+            // buttons are not remapped by the physical keyboard profile.
+            let isSyntheticMouseFlags = (kind == .flagsChanged && keyCode == 0)
+            let activeProfile: KeymapProfile = (config.enabled && !isSyntheticMouseFlags) ? config.profile : .passthrough
             event.flags = CGEventFlags(
                 rawValue: RawModifierFlags.remap(sourceFlags.rawValue, profile: activeProfile)
             )
-            // Deliver rewritten keyDown/keyUp directly to Moonlight's PID so downstream macOS
-            // session event taps cannot hijack remapped chords (e.g. ⌘Tab -> ⌥Tab) before Moonlight.
-            if (kind == .keyDown || kind == .keyUp),
-               let moonlightPID = resolveMoonlightApp(
-                   targetPID: pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
-               )?.processIdentifier
-            {
-                event.setIntegerValueField(.eventSourceUserData, value: Self.directDeliveryTag)
-                event.postToPid(moonlightPID)
+            if (kind == .keyDown || kind == .keyUp), deliverDirectlyToMoonlight(event) {
                 return false
             }
             return true
         case let .rewriteAsFlagsChanged(newKeyCode, _):
-            let activeProfile: KeymapProfile = config.enabled ? config.profile : .passthrough
-            let remappedFlags = RawModifierFlags.remap(sourceFlags.rawValue, profile: activeProfile)
+            // Synthetic mouse-button presses (Logi Options+ keyDown 0xFFFF) stay passthrough so
+            // Shift/Ctrl side buttons keep their direct Windows modifier meaning across all profiles.
+            let remappedFlags = RawModifierFlags.remap(sourceFlags.rawValue, profile: .passthrough)
             if let synthetic = makeSyntheticFlagsChanged(
                 keyCode: newKeyCode,
                 rawFlags: remappedFlags,
@@ -291,6 +294,19 @@ final class KeymapEventTap {
             }
             return false
         }
+    }
+
+    /// Delivers a keyDown/keyUp directly to Moonlight's PID so downstream macOS session event taps
+    /// cannot hijack chords (e.g. ⌥Tab in any profile) before Moonlight receives them.
+    private func deliverDirectlyToMoonlight(_ event: CGEvent) -> Bool {
+        guard let moonlightPID = resolveMoonlightApp(
+            targetPID: pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+        )?.processIdentifier else {
+            return false
+        }
+        event.setIntegerValueField(.eventSourceUserData, value: Self.directDeliveryTag)
+        event.postToPid(moonlightPID)
+        return true
     }
 
     private func makeSyntheticFlagsChanged(

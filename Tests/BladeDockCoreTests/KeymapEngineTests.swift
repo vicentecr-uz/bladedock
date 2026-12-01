@@ -276,6 +276,37 @@ struct KeymapEngineTests {
         )
         #expect(ctrlUp == .rewrite(keyCode: MacKeyCode.leftControl, modifiers: []))
     }
+
+    @Test func syntheticMouseModifiersStayDirectInMacShortcutsProfile() {
+        var engine = KeymapEngine()
+        let config = KeymapConfig(profile: .macShortcuts)
+
+        // Even though Mac Shortcuts swaps physical Control -> Command (Win), synthetic mouse
+        // Back button (Control) must stay Left Control (Windows Ctrl) on both press and release.
+        let ctrlDown = engine.process(
+            KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.invalidSynthetic, modifiers: [.control]),
+            config: config
+        )
+        #expect(ctrlDown == .rewriteAsFlagsChanged(keyCode: MacKeyCode.leftControl, modifiers: [.control]))
+
+        let ctrlUp = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: []),
+            config: config
+        )
+        #expect(ctrlUp == .rewrite(keyCode: MacKeyCode.leftControl, modifiers: []))
+
+        let shiftDown = engine.process(
+            KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.invalidSynthetic, modifiers: [.shift]),
+            config: config
+        )
+        #expect(shiftDown == .rewriteAsFlagsChanged(keyCode: MacKeyCode.leftShift, modifiers: [.shift]))
+
+        let shiftUp = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: []),
+            config: config
+        )
+        #expect(shiftUp == .rewrite(keyCode: MacKeyCode.leftShift, modifiers: []))
+    }
 }
 
 private extension RawModifierFlags {

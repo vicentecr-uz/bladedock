@@ -208,6 +208,8 @@ public struct KeymapEngine: Sendable {
         // Normalize Logitech Options+ modifier-only mouse macros, which emit keyDown with keyCode 0xFFFF
         // and aggregate modifier flags on press (dropped by macOS before reaching Moonlight/SDL), followed
         // by flagsChanged with keyCode 0 and cleared flags on release.
+        // Keep mouse-button modifiers independent of the physical keyboard profile so e.g. Shift/Ctrl
+        // side buttons stay Shift/Ctrl in Mac Shortcuts as well as Razer Physical.
         if event.kind == .keyDown && event.keyCode == MacKeyCode.invalidSynthetic {
             let prev = previousFlagsModifiers
             let added = event.modifiers.subtracting(prev)
@@ -217,15 +219,6 @@ public struct KeymapEngine: Sendable {
                 ?? Self.inferredModifierKeyCode(delta: delta)
                 ?? Self.inferredModifierKeyCode(delta: event.modifiers)
             {
-                if config.enabled {
-                    let mappedKeyCode = transformModifierKeyCode(
-                        inferredKeyCode,
-                        profile: config.profile,
-                        overrides: config.customOverrides
-                    )
-                    let mappedModifiers = transformModifiers(event.modifiers, profile: config.profile)
-                    return .rewriteAsFlagsChanged(keyCode: mappedKeyCode, modifiers: mappedModifiers)
-                }
                 return .rewriteAsFlagsChanged(keyCode: inferredKeyCode, modifiers: event.modifiers)
             }
             return .suppress
@@ -233,25 +226,24 @@ public struct KeymapEngine: Sendable {
 
         // Normalize synthetic modifier-only flagsChanged events with keyCode 0 (e.g. Logi Options+
         // mouse buttons mapped to Shift/Control), which SDL otherwise ignores because keyCode 0 is 'A'.
-        let normalizedKeyCode: UInt16
-        if event.kind == .flagsChanged {
+        // Keep these independent of the physical keyboard profile to match their press events above.
+        if event.kind == .flagsChanged && event.keyCode == 0 {
             let prev = previousFlagsModifiers
             previousFlagsModifiers = event.modifiers
-            if event.keyCode == 0 {
-                normalizedKeyCode = Self.inferredModifierKeyCode(
-                    delta: event.modifiers.symmetricDifference(prev)
-                ) ?? event.keyCode
-            } else {
-                normalizedKeyCode = event.keyCode
+            let inferredKeyCode = Self.inferredModifierKeyCode(
+                delta: event.modifiers.symmetricDifference(prev)
+            ) ?? event.keyCode
+            if inferredKeyCode != event.keyCode {
+                return .rewrite(keyCode: inferredKeyCode, modifiers: event.modifiers)
             }
-        } else {
-            normalizedKeyCode = event.keyCode
+            return .passThrough
+        }
+
+        if event.kind == .flagsChanged {
+            previousFlagsModifiers = event.modifiers
         }
 
         guard config.enabled else {
-            if event.kind == .flagsChanged && normalizedKeyCode != event.keyCode {
-                return .rewrite(keyCode: normalizedKeyCode, modifiers: event.modifiers)
-            }
             return drainIfTracked(event) ?? .passThrough
         }
 
@@ -274,7 +266,7 @@ public struct KeymapEngine: Sendable {
         switch event.kind {
         case .flagsChanged:
             let mappedKeyCode = transformModifierKeyCode(
-                normalizedKeyCode,
+                event.keyCode,
                 profile: config.profile,
                 overrides: config.customOverrides
             )
