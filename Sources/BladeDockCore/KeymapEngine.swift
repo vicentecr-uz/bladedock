@@ -265,20 +265,6 @@ public struct KeymapEngine: Sendable {
                 suppressedKeys.insert(MacKeyCode.q)
                 return .suppress
             }
-
-            if config.keepMacCmdTab,
-               event.keyCode == MacKeyCode.tab,
-               event.modifiers.contains(.command)
-            {
-                return .passThrough
-            }
-
-            if config.keepMacSpotlight,
-               event.keyCode == MacKeyCode.space,
-               event.modifiers.contains(.command)
-            {
-                return .passThrough
-            }
         }
 
         let mappedModifiers = transformModifiers(event.modifiers, profile: config.profile)

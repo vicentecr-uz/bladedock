@@ -178,8 +178,6 @@ public struct KeymapConfig: Codable, Equatable, Sendable {
     public var snapOutShortcut: SnapOutShortcut
     public var useStandardFunctionKeys: Bool
     public var guardCmdQ: Bool
-    public var keepMacCmdTab: Bool
-    public var keepMacSpotlight: Bool
     public var customOverrides: [KeyOverride]
 
     public init(
@@ -188,8 +186,6 @@ public struct KeymapConfig: Codable, Equatable, Sendable {
         snapOutShortcut: SnapOutShortcut = .controlOptionEscape,
         useStandardFunctionKeys: Bool = true,
         guardCmdQ: Bool = true,
-        keepMacCmdTab: Bool = true,
-        keepMacSpotlight: Bool = true,
         customOverrides: [KeyOverride] = []
     ) {
         self.enabled = enabled
@@ -197,8 +193,6 @@ public struct KeymapConfig: Codable, Equatable, Sendable {
         self.snapOutShortcut = snapOutShortcut
         self.useStandardFunctionKeys = useStandardFunctionKeys
         self.guardCmdQ = guardCmdQ
-        self.keepMacSpotlight = keepMacSpotlight
-        self.keepMacCmdTab = keepMacCmdTab
         self.customOverrides = customOverrides
     }
 
@@ -209,8 +203,6 @@ public struct KeymapConfig: Codable, Equatable, Sendable {
         self.snapOutShortcut = try c.decodeIfPresent(SnapOutShortcut.self, forKey: .snapOutShortcut) ?? .controlOptionEscape
         self.useStandardFunctionKeys = try c.decodeIfPresent(Bool.self, forKey: .useStandardFunctionKeys) ?? true
         self.guardCmdQ = try c.decodeIfPresent(Bool.self, forKey: .guardCmdQ) ?? true
-        self.keepMacCmdTab = try c.decodeIfPresent(Bool.self, forKey: .keepMacCmdTab) ?? true
-        self.keepMacSpotlight = try c.decodeIfPresent(Bool.self, forKey: .keepMacSpotlight) ?? true
         self.customOverrides = try c.decodeIfPresent([KeyOverride].self, forKey: .customOverrides) ?? []
     }
 }

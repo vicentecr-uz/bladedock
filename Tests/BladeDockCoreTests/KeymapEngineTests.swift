@@ -64,21 +64,21 @@ struct KeymapEngineTests {
         #expect(up == .suppress)
     }
 
-    @Test func macCmdTabAndSpotlightPassThroughUnmodified() {
+    @Test func cmdTabAndCmdSpaceFollowActiveModifierProfile() {
         var engine = KeymapEngine()
-        let config = KeymapConfig(profile: .razerPhysical, keepMacCmdTab: true, keepMacSpotlight: true)
+        let config = KeymapConfig(profile: .razerPhysical)
 
         let cmdTab = engine.process(
             KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.tab, modifiers: [.command]),
             config: config
         )
-        #expect(cmdTab == .passThrough)
+        #expect(cmdTab == .rewrite(keyCode: MacKeyCode.tab, modifiers: [.option]))
 
         let cmdSpace = engine.process(
             KeyEventInput(kind: .keyDown, keyCode: MacKeyCode.space, modifiers: [.command]),
             config: config
         )
-        #expect(cmdSpace == .passThrough)
+        #expect(cmdSpace == .rewrite(keyCode: MacKeyCode.space, modifiers: [.option]))
     }
 
     @Test func customOverrideMatchesKeyUpEvenIfDisabledMidPress() {
