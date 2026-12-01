@@ -18,6 +18,7 @@ final class KeymapEventTap {
     var onHookStateChanged: (@MainActor (Bool) -> Void)?
     var onSnapOut: (@MainActor () -> Void)?
     static var isPreviewCapturing: Bool = false
+    private static let directDeliveryTag: Int64 = 0x424C_4144
 
     var isRunning: Bool { eventTap != nil }
 
@@ -185,6 +186,10 @@ final class KeymapEventTap {
             return true
         }
 
+        if event.getIntegerValueField(.eventSourceUserData) == Self.directDeliveryTag {
+            return true
+        }
+
         // Validate current focus synchronously so keys arriving mid-app-switch never leak a rewrite.
         let frontBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let currentlyFrontmost = (frontBundleID == MoonlightLauncher.bundleIdentifier)
@@ -261,6 +266,17 @@ final class KeymapEventTap {
             event.flags = CGEventFlags(
                 rawValue: RawModifierFlags.remap(sourceFlags.rawValue, profile: activeProfile)
             )
+            // Deliver rewritten keyDown/keyUp directly to Moonlight's PID so downstream macOS
+            // session event taps cannot hijack remapped chords (e.g. ⌘Tab -> ⌥Tab) before Moonlight.
+            if (kind == .keyDown || kind == .keyUp),
+               let moonlightPID = resolveMoonlightApp(
+                   targetPID: pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
+               )?.processIdentifier
+            {
+                event.setIntegerValueField(.eventSourceUserData, value: Self.directDeliveryTag)
+                event.postToPid(moonlightPID)
+                return false
+            }
             return true
         case let .rewriteAsFlagsChanged(newKeyCode, _):
             let activeProfile: KeymapProfile = config.enabled ? config.profile : .passthrough
