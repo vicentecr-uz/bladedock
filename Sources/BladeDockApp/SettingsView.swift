@@ -454,8 +454,26 @@ private final class KeyCaptureNSView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
+    override func becomeFirstResponder() -> Bool {
+        KeymapEventTap.isPreviewCapturing = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        KeymapEventTap.isPreviewCapturing = false
+        return super.resignFirstResponder()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            KeymapEventTap.isPreviewCapturing = false
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        KeymapEventTap.isPreviewCapturing = true
         onSummary?("Listening — press a key combo")
     }
 
@@ -490,7 +508,7 @@ private final class KeyCaptureNSView: NSView {
             onSummary?("\(inputKeyName) → Blocked")
         case .snapOut:
             onSummary?("\(inputKeyName) → Snap Out to macOS")
-        case let .rewrite(newCode, newMask):
+        case let .rewrite(newCode, newMask), let .rewriteAsFlagsChanged(newCode, newMask):
             let winMod = newMask.windowsDisplayNames
             let winLabel = winMod.isEmpty ? MacKeyCode.name(for: newCode) : "\(winMod)+\(MacKeyCode.name(for: newCode))"
             onSummary?("\(inputKeyName) → \(winLabel)")

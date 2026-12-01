@@ -83,4 +83,10 @@ struct MoonlightLauncherTests {
         let cmd = MoonlightLauncher.pairCommand(host: "10.0.0.2", pin: "4821")
         #expect(cmd.arguments == ["--pin", "4821", "pair", "10.0.0.2"])
     }
+
+    @Test func buildsQuitCommand() {
+        let cmd = MoonlightLauncher.quitCommand(host: "10.0.0.2")
+        #expect(cmd.executablePath == MoonlightLauncher.defaultExecutablePath)
+        #expect(cmd.arguments == ["quit", "10.0.0.2"])
+    }
 }

@@ -76,6 +76,9 @@ public enum MacKeyCode {
     public static let f12: UInt16 = 0x6F
     public static let f13: UInt16 = 0x69
 
+    /// Invalid synthetic virtual keycode emitted by Logitech Options+ modifier-only mouse macros on press.
+    public static let invalidSynthetic: UInt16 = 0xFFFF
+
     public struct Choice: Identifiable, Hashable, Sendable {
         public let code: UInt16
         public let name: String
