@@ -1,4 +1,5 @@
 import BladeDockCore
+import Foundation
 import Testing
 
 struct KeymapEngineTests {
@@ -186,6 +187,63 @@ struct KeymapEngineTests {
         #expect((remapped & RawModifierFlags.rightAlternate) != 0)
         #expect((remapped & RawModifierFlags.leftAlternate) == 0)
         #expect((remapped & RawModifierFlags.rightCommand) == 0)
+    }
+
+    @Test func syntheticMouseButtonFlagsChangedWithKeyCodeZeroInfersRealModifierKeyCode() {
+        var engine = KeymapEngine()
+        let config = KeymapConfig(profile: .razerPhysical)
+
+        // Logi Options+ side button mapped to Shift sends flagsChanged with keyCode 0 and aggregate .shift.
+        let shiftDown = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: [.shift]),
+            config: config
+        )
+        #expect(shiftDown == .rewrite(keyCode: MacKeyCode.leftShift, modifiers: [.shift]))
+
+        // Holding a second side button mapped to Control while Shift is still held infers Left Control.
+        let ctrlDown = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: [.shift, .control]),
+            config: config
+        )
+        #expect(ctrlDown == .rewrite(keyCode: MacKeyCode.leftControl, modifiers: [.shift, .control]))
+
+        // Releasing Shift infers Left Shift up; releasing Control infers Left Control up.
+        let shiftUp = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: [.control]),
+            config: config
+        )
+        #expect(shiftUp == .rewrite(keyCode: MacKeyCode.leftShift, modifiers: [.control]))
+
+        let ctrlUp = engine.process(
+            KeyEventInput(kind: .flagsChanged, keyCode: 0, modifiers: []),
+            config: config
+        )
+        #expect(ctrlUp == .rewrite(keyCode: MacKeyCode.leftControl, modifiers: []))
+
+        // RawModifierFlags must also populate left-side device bits when synthetic aggregate flags omit them.
+        let rawShiftOnly = RawModifierFlags.shift
+        #expect(RawModifierFlags.hasMissingSideBits(rawShiftOnly) == true)
+        let remappedShift = RawModifierFlags.remap(rawShiftOnly, profile: .razerPhysical)
+        #expect((remappedShift & RawModifierFlags.shift) != 0)
+        #expect((remappedShift & RawModifierFlags.leftShift) != 0)
+        #expect(RawModifierFlags.hasMissingSideBits(remappedShift) == false)
+    }
+
+    @Test func legacyKeymapConfigWithoutFunctionKeyFieldDecodesCleanly() throws {
+        let legacyJSON = Data("""
+        {
+          "enabled": true,
+          "profile": "razerPhysical",
+          "snapOutShortcut": "controlOptionEscape",
+          "guardCmdQ": true,
+          "keepMacCmdTab": true,
+          "keepMacSpotlight": true,
+          "customOverrides": []
+        }
+        """.utf8)
+        let decoded = try JSONDecoder().decode(KeymapConfig.self, from: legacyJSON)
+        #expect(decoded.useStandardFunctionKeys == true)
+        #expect(decoded.profile == .razerPhysical)
     }
 }
 
