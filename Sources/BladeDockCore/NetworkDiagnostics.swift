@@ -128,10 +128,11 @@ public enum NetworkDiagnostics {
     }
 
     /// Generates a strict, fail-fast PowerShell script to configure the Razer Blade 15 Thunderbolt adapter.
-    /// Returns nil if the configured cable IP is not a valid IPv4 address.
+    /// Returns nil if the configured Mac or PC cable IP is not a valid IPv4 address.
     public static func windowsSetupPowerShell(for config: AppConfig) -> String? {
         let ip = config.cableHostIP.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isValidIPv4(ip) else { return nil }
+        let macIP = config.macCableIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isValidIPv4(ip), isValidIPv4(macIP) else { return nil }
 
         return """
         # Run in PowerShell (Administrator) on your Razer Blade 15
@@ -145,7 +146,10 @@ public enum NetworkDiagnostics {
         Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
         New-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -IPAddress \(ip) -PrefixLength 24 | Out-Null
         Set-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -NetworkCategory Private
-        Write-Host "Thunderbolt ready on '$($adapter.Name)' at \(ip)/24 (Private profile)."
+        $smbRule = 'BladeDock SMB (Thunderbolt)'
+        Get-NetFirewallRule -DisplayName $smbRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        New-NetFirewallRule -DisplayName $smbRule -Direction Inbound -Action Allow -Protocol TCP -LocalPort 445 -RemoteAddress \(macIP) -Profile Any | Out-Null
+        Write-Host "Thunderbolt ready on '$($adapter.Name)' at \(ip)/24 (Private profile, SMB allowed from \(macIP))."
         """
     }
 

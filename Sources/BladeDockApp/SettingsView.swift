@@ -379,6 +379,10 @@ private struct RazerSetupTab: View {
                     copied = false
                     copyError = nil
                 }
+                .onChange(of: model.config.macCableIP) {
+                    copied = false
+                    copyError = nil
+                }
                 LabeledContent("4. Pair Once") {
                     HStack(spacing: 8) {
                         if let pin = model.activePairingPIN {
