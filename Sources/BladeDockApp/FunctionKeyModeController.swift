@@ -1,4 +1,6 @@
 import AppKit
+import BladeDockCore
+import Darwin
 import Foundation
 import IOKit
 import IOKit.hidsystem
@@ -8,54 +10,93 @@ import IOKit.hidsystem
 @MainActor
 final class FunctionKeyModeController {
     private static let hidFKeyModeKey = "HIDFKeyMode" as CFString
-    private var savedOriginalMode: UInt32?
-    nonisolated(unsafe) private var terminateObserver: NSObjectProtocol?
+    private static let systemFnStateKey = "com.apple.keyboard.fnState" as CFString
+    private static let persistedOriginalModeKey = "com.vicentecruz.bladedock.savedHIDFKeyMode"
 
-    init() {
+    private let state: FunctionKeyModeState
+    nonisolated(unsafe) private var terminateObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var signalSources: [DispatchSourceSignal] = []
+
+    init(defaults: UserDefaults = .standard) {
+        self.state = FunctionKeyModeState(
+            readHIDFKeyMode: Self.readHIDFKeyMode,
+            writeHIDFKeyMode: Self.writeHIDFKeyMode,
+            readSystemFnState: Self.readSystemFnState,
+            readPersistedOriginalMode: {
+                guard let number = defaults.object(forKey: Self.persistedOriginalModeKey) as? NSNumber else {
+                    return nil
+                }
+                return number.uint32Value
+            },
+            writePersistedOriginalMode: { mode in
+                if let mode {
+                    defaults.set(NSNumber(value: mode), forKey: Self.persistedOriginalModeKey)
+                } else {
+                    defaults.removeObject(forKey: Self.persistedOriginalModeKey)
+                }
+            }
+        )
+
         terminateObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.restoreIfNeeded()
             }
         }
+
+        installTerminationSignalHandlers()
     }
 
     deinit {
         if let observer = terminateObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        for source in signalSources {
+            source.cancel()
+        }
     }
 
     func setStandardFunctionKeysActive(_ active: Bool) {
-        if active {
-            activateStandardMode()
-        } else {
-            restoreIfNeeded()
-        }
+        state.setStandardFunctionKeysActive(active)
     }
 
     func restoreIfNeeded() {
-        guard let original = savedOriginalMode else { return }
-        _ = writeHIDFKeyMode(original)
-        savedOriginalMode = nil
+        state.restoreIfNeeded()
     }
 
-    private func activateStandardMode() {
-        guard savedOriginalMode == nil else { return }
-        guard let current = readHIDFKeyMode() else { return }
-        if current == 1 {
-            // User already uses standard F1–F12 globally; nothing to override or restore.
-            return
-        }
-        if writeHIDFKeyMode(1) {
-            savedOriginalMode = current
+    private func installTerminationSignalHandlers() {
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.restoreIfNeeded()
+                }
+                signal(sig, SIG_DFL)
+                raise(sig)
+            }
+            source.resume()
+            signalSources.append(source)
         }
     }
 
-    private func withHIDConnect<T>(_ body: (io_connect_t) -> T?) -> T? {
+    private static func readSystemFnState() -> Bool {
+        guard let value = CFPreferencesCopyAppValue(systemFnStateKey, kCFPreferencesAnyApplication) else {
+            return false
+        }
+        if let boolValue = value as? Bool {
+            return boolValue
+        }
+        if let number = value as? NSNumber {
+            return number.boolValue
+        }
+        return false
+    }
+
+    private static func withHIDConnect<T>(_ body: (io_connect_t) -> T?) -> T? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
         guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }
@@ -68,19 +109,19 @@ final class FunctionKeyModeController {
         return body(connect)
     }
 
-    private func readHIDFKeyMode() -> UInt32? {
+    private static func readHIDFKeyMode() -> UInt32? {
         withHIDConnect { connect in
             var value: UInt32 = 0
             var size = IOByteCount(MemoryLayout<UInt32>.size)
-            let kr = IOHIDGetParameter(connect, Self.hidFKeyModeKey, size, &value, &size)
+            let kr = IOHIDGetParameter(connect, hidFKeyModeKey, size, &value, &size)
             return kr == KERN_SUCCESS ? value : nil
         }
     }
 
-    private func writeHIDFKeyMode(_ mode: UInt32) -> Bool {
+    private static func writeHIDFKeyMode(_ mode: UInt32) -> Bool {
         withHIDConnect { connect in
             var value = mode
-            let kr = IOHIDSetParameter(connect, Self.hidFKeyModeKey, &value, IOByteCount(MemoryLayout<UInt32>.size))
+            let kr = IOHIDSetParameter(connect, hidFKeyModeKey, &value, IOByteCount(MemoryLayout<UInt32>.size))
             return kr == KERN_SUCCESS
         } ?? false
     }
