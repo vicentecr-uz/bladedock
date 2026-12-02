@@ -11,6 +11,7 @@ final class AppModel {
             AppConfigStore.save(config)
             keymapTap.updateConfig(config.keymap)
             syncKeymapTapState()
+            syncClipboardServiceState()
         }
     }
 
@@ -26,6 +27,7 @@ final class AppModel {
     var isMoonlightInstalled: Bool = MoonlightLauncher.isInstalled()
     var hasAccessibilityPermission: Bool = KeymapEventTap.hasAccessibilityPermission(prompt: false)
     var isKeymapTapActive: Bool = false
+    var clipboardSyncStatus: ClipboardSyncStatus = .disabled
     var isStreamRunning: Bool = false
     var lastError: String?
     var activePairingPIN: String?
@@ -35,17 +37,23 @@ final class AppModel {
     private var didQuitActiveStream: Bool = false
     private var helperPIDs: Set<pid_t> = []
     private let keymapTap: KeymapEventTap
+    private var clipboardSync: ClipboardSyncService?
     private var monitor: ThunderboltMonitor?
     nonisolated(unsafe) private var appLaunchObserver: NSObjectProtocol?
     nonisolated(unsafe) private var appTerminateObserver: NSObjectProtocol?
 
     init() {
         let loaded = AppConfigStore.load()
+        AppConfigStore.save(loaded)
         self.config = loaded
         self.keymapTap = KeymapEventTap(config: loaded.keymap)
 
         self.keymapTap.onSnapOut = { [weak self] in
             self?.snapOutToMac()
+        }
+
+        self.clipboardSync = ClipboardSyncService { [weak self] status in
+            self?.clipboardSyncStatus = status
         }
 
         self.monitor = ThunderboltMonitor(
@@ -60,6 +68,7 @@ final class AppModel {
                 self.hasAccessibilityPermission = KeymapEventTap.hasAccessibilityPermission(prompt: false)
                 self.syncStreamRunningState()
                 self.syncKeymapTapState()
+                self.syncClipboardServiceState()
 
                 if didJustConnectCable && self.config.autoLaunchOnCable && !self.isStreamRunning {
                     self.connect(displayModeOverride: nil)
@@ -70,6 +79,7 @@ final class AppModel {
         installMoonlightObservers()
         syncStreamRunningState()
         syncKeymapTapState()
+        syncClipboardServiceState()
         monitor?.start()
     }
 
@@ -201,6 +211,16 @@ final class AppModel {
     func copyWindowsSetupScript() -> String? {
         guard let script = NetworkDiagnostics.windowsSetupPowerShell(for: config) else {
             return "Razer Cable IP must be a valid IPv4 address."
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(script, forType: .string)
+        return nil
+    }
+
+    /// Copies the Windows Clipboard Sync installer PowerShell script. Returns nil on success, or a validation error message.
+    func copyWindowsClipboardScript() -> String? {
+        guard let script = ClipboardSyncProtocol.windowsClipboardInstallerPowerShell(for: config) else {
+            return "Mac Cable IP must be a valid IPv4 address."
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(script, forType: .string)
@@ -358,5 +378,9 @@ final class AppModel {
             keymapTap.stop()
             isKeymapTapActive = false
         }
+    }
+
+    private func syncClipboardServiceState() {
+        clipboardSync?.reconfigure(config: config, bridgeReady: isThunderboltConfigured)
     }
 }

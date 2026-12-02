@@ -122,6 +122,12 @@ private struct GeneralSettingsTab: View {
                         }
                     }
                 }
+
+                StatusRow(
+                    title: "Clipboard Sync",
+                    ready: model.clipboardSyncStatus.isReady,
+                    detail: model.clipboardSyncStatus.label
+                )
             }
 
             Section("Connection") {
@@ -134,6 +140,7 @@ private struct GeneralSettingsTab: View {
                 TextField("Razer Cable IP", text: $model.config.cableHostIP)
                 TextField("Remote / Tailscale Host", text: $model.config.remoteHost)
                 TextField("Apollo App Name", text: $model.config.hostAppName)
+                Toggle("Clipboard Sync (Text, Images & Files)", isOn: $model.config.clipboardSyncEnabled)
                 Toggle("Auto-launch on Cable Plug-in", isOn: $model.config.autoLaunchOnCable)
             }
 
@@ -337,6 +344,8 @@ private struct RazerSetupTab: View {
     @Bindable var model: AppModel
     @State private var copied = false
     @State private var copyError: String?
+    @State private var copiedClipboard = false
+    @State private var clipboardCopyError: String?
 
     var body: some View {
         Form {
@@ -381,7 +390,28 @@ private struct RazerSetupTab: View {
                         }
                     }
                 }
-                LabeledContent("5. Remote (Later)") {
+                LabeledContent("5. Clipboard Sync") {
+                    VStack(alignment: .trailing, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(model.clipboardSyncStatus.label)
+                                .foregroundStyle(.secondary)
+                            Button(copiedClipboard ? "Copied" : "Copy PowerShell") {
+                                clipboardCopyError = model.copyWindowsClipboardScript()
+                                copiedClipboard = (clipboardCopyError == nil)
+                            }
+                        }
+                        if let clipboardCopyError {
+                            Text(clipboardCopyError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+                .onChange(of: model.config.macCableIP) {
+                    copiedClipboard = false
+                    clipboardCopyError = nil
+                }
+                LabeledContent("6. Remote (Later)") {
                     Link("Install Tailscale", destination: URL(string: "https://tailscale.com/download/windows")!)
                 }
             }

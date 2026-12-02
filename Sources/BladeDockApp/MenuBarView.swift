@@ -77,6 +77,7 @@ struct MenuBarView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("Razer Keymap", isOn: $model.config.keymap.enabled)
+                Toggle("Clipboard Sync", isOn: $model.config.clipboardSyncEnabled)
                 Toggle("Auto-launch on Cable", isOn: $model.config.autoLaunchOnCable)
             }
             .toggleStyle(.switch)
