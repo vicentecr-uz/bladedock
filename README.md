@@ -40,7 +40,7 @@ cd bladedock
 
 This builds a release binary, packages it as `/Applications/BladeDock.app` and signs it. It uses your Apple Development certificate if you have one and ad-hoc signing otherwise. With ad-hoc signing macOS forgets the Accessibility permission after every rebuild, so you grant it again each time.
 
-Pass a directory to install somewhere else: `./scripts/build-app.sh ~/Applications`.
+Pass `--restart` to quit and relaunch BladeDock after rebuilding, or pass a directory to install somewhere else: `./scripts/build-app.sh ~/Applications`.
 
 ### 2. Configure the Mac
 
@@ -94,6 +94,7 @@ Under **Keymap → Profile**:
   1. `ifconfig bridge0` shows `status: active` and your Mac cable IP. If not, the cable or the Mac bridge is the problem.
   2. `route -n get 10.0.0.2` shows `interface: bridge0`. If it shows Wi-Fi or a VPN, that route is winning: the bridge has no address in the subnet, or another network or VPN overlaps `10.0.0.x`. Pick different cable addresses if so.
   3. `nc -z -G 2 10.0.0.2 47989` or `nc -z -G 2 10.0.0.2 47984` succeeds (either is enough). If neither does, the Windows static IP is wrong, Apollo is not running, or the Windows firewall is blocking Apollo on that network.
+  4. If you just rebuilt `/Applications/BladeDock.app` while BladeDock was already running, quit and reopen BladeDock (or run `./scripts/build-app.sh --restart`) — macOS Local Network privacy blocks outgoing probes from a running process whose on-disk bundle was replaced.
 - **"Thunderbolt Bridge Off".** The network service is disabled. Use **Configure**, or enable *Thunderbolt Bridge* in System Settings → Network.
 - **Moonlight shows as missing.** BladeDock only looks in `/Applications/Moonlight.app`.
 - **Keys are not remapped.** Check that Accessibility is granted and that **Keymap → Active While Moonlight Is Focused** is on.
