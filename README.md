@@ -12,6 +12,7 @@ BladeDock adds what is missing between them:
 - Detects the cable and can launch the stream as soon as it is plugged in.
 - Configures the Mac's Thunderbolt Bridge with one click.
 - Remaps the Mac keyboard to a Windows layout, only while the Moonlight window is focused.
+- Syncs clipboard (text, images, and files) bidirectionally over the Thunderbolt cable.
 - Falls back to a remote host (for example over Tailscale) when the cable is not connected.
 - Mounts a Windows share in Finder over the cable.
 

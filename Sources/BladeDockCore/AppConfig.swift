@@ -216,6 +216,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public var hostAppName: String
     public var transportPreference: TransportPreference
     public var autoLaunchOnCable: Bool
+    public var clipboardSyncEnabled: Bool
+    public var clipboardSyncPort: UInt16
+    public var clipboardSyncToken: String
     public var smbSharePath: String
 
     public var displayMode: StreamDisplayMode
@@ -247,6 +250,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         hostAppName: String = "Desktop",
         transportPreference: TransportPreference = .auto,
         autoLaunchOnCable: Bool = true,
+        clipboardSyncEnabled: Bool = true,
+        clipboardSyncPort: UInt16 = ClipboardSyncProtocol.defaultPort,
+        clipboardSyncToken: String = ClipboardSyncProtocol.generateToken(),
         smbSharePath: String = "Blade2TB",
         displayMode: StreamDisplayMode = .windowed,
         displayPreset: DisplayPreset = .automatic,
@@ -275,6 +281,9 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.hostAppName = hostAppName
         self.transportPreference = transportPreference
         self.autoLaunchOnCable = autoLaunchOnCable
+        self.clipboardSyncEnabled = clipboardSyncEnabled
+        self.clipboardSyncPort = clipboardSyncPort
+        self.clipboardSyncToken = clipboardSyncToken
         self.smbSharePath = smbSharePath
         self.displayMode = displayMode
         self.displayPreset = displayPreset
@@ -294,6 +303,42 @@ public struct AppConfig: Codable, Equatable, Sendable {
         self.videoCodec = videoCodec
         self.captureSystemKeys = captureSystemKeys
         self.keymap = keymap
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = AppConfig()
+        self.macCableIP = try c.decodeIfPresent(String.self, forKey: .macCableIP) ?? defaults.macCableIP
+        self.cableHostIP = try c.decodeIfPresent(String.self, forKey: .cableHostIP) ?? defaults.cableHostIP
+        self.cableSubnetMask = try c.decodeIfPresent(String.self, forKey: .cableSubnetMask) ?? defaults.cableSubnetMask
+        self.cableMTU = try c.decodeIfPresent(Int.self, forKey: .cableMTU) ?? defaults.cableMTU
+        self.remoteHost = try c.decodeIfPresent(String.self, forKey: .remoteHost) ?? defaults.remoteHost
+        self.hostAppName = try c.decodeIfPresent(String.self, forKey: .hostAppName) ?? defaults.hostAppName
+        self.transportPreference = try c.decodeIfPresent(TransportPreference.self, forKey: .transportPreference) ?? defaults.transportPreference
+        self.autoLaunchOnCable = try c.decodeIfPresent(Bool.self, forKey: .autoLaunchOnCable) ?? defaults.autoLaunchOnCable
+        self.clipboardSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardSyncEnabled) ?? defaults.clipboardSyncEnabled
+        self.clipboardSyncPort = try c.decodeIfPresent(UInt16.self, forKey: .clipboardSyncPort) ?? defaults.clipboardSyncPort
+        let decodedToken = try c.decodeIfPresent(String.self, forKey: .clipboardSyncToken)
+        self.clipboardSyncToken = (decodedToken?.isEmpty == false) ? decodedToken! : defaults.clipboardSyncToken
+        self.smbSharePath = try c.decodeIfPresent(String.self, forKey: .smbSharePath) ?? defaults.smbSharePath
+        self.displayMode = try c.decodeIfPresent(StreamDisplayMode.self, forKey: .displayMode) ?? defaults.displayMode
+        self.displayPreset = try c.decodeIfPresent(DisplayPreset.self, forKey: .displayPreset) ?? defaults.displayPreset
+        self.customWidth = try c.decodeIfPresent(Int.self, forKey: .customWidth) ?? defaults.customWidth
+        self.customHeight = try c.decodeIfPresent(Int.self, forKey: .customHeight) ?? defaults.customHeight
+        self.fps = try c.decodeIfPresent(Int.self, forKey: .fps) ?? defaults.fps
+        self.cableBitrateKbps = try c.decodeIfPresent(Int.self, forKey: .cableBitrateKbps) ?? defaults.cableBitrateKbps
+        self.remoteBitrateKbps = try c.decodeIfPresent(Int.self, forKey: .remoteBitrateKbps) ?? defaults.remoteBitrateKbps
+        self.yuv444 = try c.decodeIfPresent(Bool.self, forKey: .yuv444) ?? defaults.yuv444
+        self.hdr = try c.decodeIfPresent(Bool.self, forKey: .hdr) ?? defaults.hdr
+        self.vsync = try c.decodeIfPresent(Bool.self, forKey: .vsync) ?? defaults.vsync
+        self.framePacing = try c.decodeIfPresent(Bool.self, forKey: .framePacing) ?? defaults.framePacing
+        self.absoluteMouse = try c.decodeIfPresent(Bool.self, forKey: .absoluteMouse) ?? defaults.absoluteMouse
+        self.reverseScrollDirection = try c.decodeIfPresent(Bool.self, forKey: .reverseScrollDirection) ?? defaults.reverseScrollDirection
+        self.muteOnFocusLoss = try c.decodeIfPresent(Bool.self, forKey: .muteOnFocusLoss) ?? defaults.muteOnFocusLoss
+        self.keepAwake = try c.decodeIfPresent(Bool.self, forKey: .keepAwake) ?? defaults.keepAwake
+        self.videoCodec = try c.decodeIfPresent(VideoCodecOption.self, forKey: .videoCodec) ?? defaults.videoCodec
+        self.captureSystemKeys = try c.decodeIfPresent(CaptureSystemKeysOption.self, forKey: .captureSystemKeys) ?? defaults.captureSystemKeys
+        self.keymap = try c.decodeIfPresent(KeymapConfig.self, forKey: .keymap) ?? defaults.keymap
     }
 
     public var resolvedResolution: (width: Int, height: Int) {

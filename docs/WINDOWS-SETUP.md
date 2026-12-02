@@ -47,13 +47,20 @@ Quick check from the Mac (optional): `ping -c 3 10.0.0.2` gets replies. Windows 
 
 After pairing once, plugging in the cable opens the Windows desktop on your Mac if **Auto-launch on Cable Plug-in** is on; otherwise click **Connect**.
 
-## 5. Optional: Share a drive over the cable
+## 5. Optional: Clipboard sync (text, images, and files)
+
+1. On the Mac, open **BladeDock → Settings → Razer Setup → 5. Clipboard Sync** and click **Copy PowerShell**.
+2. Paste and run it in a normal PowerShell window on the PC (no Administrator required).
+
+It compiles a small silent background helper using Windows' built-in `.NET` compiler, adds it to login startup, and connects over `10.0.0.1:47999` whenever the cable is plugged in.
+
+## 6. Optional: Share a drive over the cable
 
 1. On the PC, share a folder or drive root via **Properties → Sharing → Advanced Sharing** and note the share name.
 2. On the Mac, enter that name in **BladeDock → General → Storage → SMB Share Name** (the default is `Blade2TB`).
 3. Click **Mount 2 TB Drive** in the menu-bar panel to mount `smb://<PC cable IP>/<share name>` in Finder.
 
-## 6. Optional: Remote access while away
+## 7. Optional: Remote access while away
 
 1. Install [Tailscale](https://tailscale.com/download/windows) on both the PC and the Mac and sign both in to the same tailnet.
 2. Set Windows power settings on AC power so the PC never sleeps when plugged in (`Lid close action → Do nothing` if keeping it closed, or leave open slightly for cooling).
