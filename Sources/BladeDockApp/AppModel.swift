@@ -210,7 +210,7 @@ final class AppModel {
     /// Copies the Razer PowerShell setup script. Returns nil on success, or a validation error message.
     func copyWindowsSetupScript() -> String? {
         guard let script = NetworkDiagnostics.windowsSetupPowerShell(for: config) else {
-            return "Razer Cable IP must be a valid IPv4 address."
+            return "Mac and Razer Cable IPs must be valid IPv4 addresses."
         }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(script, forType: .string)

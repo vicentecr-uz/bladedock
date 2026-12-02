@@ -383,10 +383,13 @@ public struct AppConfig: Codable, Equatable, Sendable {
         let host = cableHostIP.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !host.isEmpty else { return nil }
         let share = smbSharePath.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        if share.isEmpty {
-            return URL(string: "smb://\(host)")
+        var components = URLComponents()
+        components.scheme = "smb"
+        components.host = host
+        if !share.isEmpty {
+            components.path = "/\(share)"
         }
-        return URL(string: "smb://\(host)/\(share)")
+        return components.url
     }
 }
 

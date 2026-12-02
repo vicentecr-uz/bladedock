@@ -161,9 +161,13 @@ struct NetworkDiagnosticsTests {
     }
 
     @Test func windowsSetupPowerShellValidatesIPAndScopesIPv4() {
-        var invalid = AppConfig()
-        invalid.cableHostIP = "10.0.0.2; calc.exe"
-        #expect(NetworkDiagnostics.windowsSetupPowerShell(for: invalid) == nil)
+        var invalidHost = AppConfig()
+        invalidHost.cableHostIP = "10.0.0.2; calc.exe"
+        #expect(NetworkDiagnostics.windowsSetupPowerShell(for: invalidHost) == nil)
+
+        var invalidMac = AppConfig()
+        invalidMac.macCableIP = "10.0.0.1; calc.exe"
+        #expect(NetworkDiagnostics.windowsSetupPowerShell(for: invalidMac) == nil)
 
         let script = NetworkDiagnostics.windowsSetupPowerShell(for: AppConfig())
         #expect(script != nil)
@@ -171,5 +175,22 @@ struct NetworkDiagnosticsTests {
         #expect(script?.contains("$_.Status -eq 'Up'") == true)
         #expect(script?.contains("$adapters.Count -ne 1") == true)
         #expect(script?.contains("-AddressFamily IPv4") == true)
+        #expect(script?.contains("-LocalPort 445 -RemoteAddress 10.0.0.1 -Profile Any") == true)
+    }
+
+    @Test func smbURLPercentEncodesShareNamesWithSpaces() {
+        var config = AppConfig()
+        config.cableHostIP = "10.0.0.2"
+        config.smbSharePath = "Blade 15 SSD"
+        #expect(config.smbURL?.absoluteString == "smb://10.0.0.2/Blade%2015%20SSD")
+
+        config.smbSharePath = "/Blade2TB/"
+        #expect(config.smbURL?.absoluteString == "smb://10.0.0.2/Blade2TB")
+
+        config.smbSharePath = ""
+        #expect(config.smbURL?.absoluteString == "smb://10.0.0.2")
+
+        config.cableHostIP = ""
+        #expect(config.smbURL == nil)
     }
 }

@@ -23,10 +23,15 @@ Set-NetIPInterface -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -Dhcp Di
 Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false
 New-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -IPAddress 10.0.0.2 -PrefixLength 24 | Out-Null
 Set-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -NetworkCategory Private
-Write-Host "Thunderbolt ready on '$($adapter.Name)' at 10.0.0.2/24 (Private profile)."
+$smbRule = 'BladeDock SMB (Thunderbolt)'
+Get-NetFirewallRule -DisplayName $smbRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName $smbRule -Direction Inbound -Action Allow -Protocol TCP -LocalPort 445 -RemoteAddress 10.0.0.1 -Profile Any | Out-Null
+Write-Host "Thunderbolt ready on '$($adapter.Name)' at 10.0.0.2/24 (Private profile, SMB allowed from 10.0.0.1)."
 ```
 
-Leave the default gateway blank so Wi-Fi/Ethernet keeps internet access.
+Leave the default gateway blank so Wi-Fi/Ethernet keeps internet access. The firewall rule allows inbound SMB (TCP `445`) strictly from the Mac's cable IP (`10.0.0.1`) across all Windows firewall profiles, so drive mounting keeps working even if Windows resets the gatewayless `Unidentified network` back to Public — without opening SMB on Wi-Fi.
+
+> Running `Set-NetConnectionProfile` resets the adapter's firewall state and will briefly drop an active Moonlight stream; reconnect afterward.
 
 The script stops unless it finds exactly one connected adapter with "Thunderbolt" or "USB4" in its name or description. If it finds none, the PC's port may not support host-to-host networking. If yours is named differently or there are several, set it by hand: **Settings → Network & internet → Advanced network settings**, pick the adapter that appears when the cable is plugged in, and set IPv4 to manual with address `10.0.0.2`, mask `255.255.255.0` and no gateway. Then set that network's profile to **Private**.
 
@@ -56,9 +61,23 @@ It compiles a small silent background helper using Windows' built-in `.NET` comp
 
 ## 6. Optional: Share a drive over the cable
 
-1. On the PC, share a folder or drive root via **Properties → Sharing → Advanced Sharing** and note the share name.
-2. On the Mac, enter that name in **BladeDock → General → Storage → SMB Share Name** (the default is `Blade2TB`).
-3. Click **Mount 2 TB Drive** in the menu-bar panel to mount `smb://<PC cable IP>/<share name>` in Finder.
+Step 2 already opens Windows Firewall TCP `445` strictly to `10.0.0.1`. No files are exposed until you create a share.
+
+1. On the PC, open **PowerShell as Administrator** and create a share for the drive or folder you want to mount (creating a share does **not** rename the drive in Windows; it only sets the network share name Finder sees):
+   ```powershell
+   # Check drive letters first if unsure:
+   Get-Volume | Select-Object DriveLetter, FileSystemLabel, Size
+
+   # Share C:\ as "Blade2TB" for your Windows user only:
+   New-SmbShare -Name 'Blade2TB' -Path 'C:\' -FullAccess "$env:USERDOMAIN\$env:USERNAME"
+   ```
+   (Or use **Properties → Sharing → Advanced Sharing** in File Explorer.)
+2. If you skipped the Step 2 script or configured the IP manually, also allow SMB from the Mac's cable IP:
+   ```powershell
+   New-NetFirewallRule -DisplayName 'BladeDock SMB (Thunderbolt)' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 445 -RemoteAddress 10.0.0.1 -Profile Any
+   ```
+3. On the Mac, set the same share name in **BladeDock → General → Storage → SMB Share Name** (default: `Blade2TB`; names with spaces are supported).
+4. Click **Mount 2 TB Drive** in the menu-bar panel to mount `smb://<PC cable IP>/<share name>` in Finder. Sign in as **Registered User** with your Windows account username and **password** (macOS SMB does not accept a Windows Hello PIN).
 
 ## 7. Optional: Remote access while away
 
