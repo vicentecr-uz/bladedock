@@ -39,8 +39,8 @@ final class AppModel {
     private let keymapTap: KeymapEventTap
     private var clipboardSync: ClipboardSyncService?
     private var monitor: ThunderboltMonitor?
-    nonisolated(unsafe) private var appLaunchObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var appTerminateObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var appLaunchObserver: NSObjectProtocol?
+    @ObservationIgnored nonisolated(unsafe) private var appTerminateObserver: NSObjectProtocol?
 
     init() {
         let loaded = AppConfigStore.load()

@@ -102,8 +102,10 @@ Under **Keymap → Profile**:
 ## Development
 
 ```bash
-swift test
+scripts/check
 ```
+
+Builds with warnings as errors and runs the tests. The pre-push hook runs it too.
 
 ## License
 

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Fast gate run by the global pre-push hook and agent Stop hooks: debug build with warnings as errors, then unit tests.
+# Deprecations stay warnings: FunctionKeyModeController still uses IOHIDGet/SetParameter until it moves to a supported API.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+flags=(-Xswiftc -warnings-as-errors -Xswiftc -Wwarning -Xswiftc DeprecatedDeclaration)
+
+swift build "${flags[@]}"
+swift test "${flags[@]}"
