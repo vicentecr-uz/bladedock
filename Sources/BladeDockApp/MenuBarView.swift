@@ -114,18 +114,7 @@ struct MenuBarView: View {
 
     private var statusHeader: some View {
         HStack(spacing: 10) {
-            Image(systemName: model.connectionState.symbolName)
-                .font(.title3)
-                .foregroundStyle(statusColor)
-                .frame(width: 24)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Razer Blade 15")
-                    .font(.headline)
-                Text(model.connectionState.title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            ConnectionLabel(state: model.connectionState)
 
             Spacer()
 
@@ -136,15 +125,6 @@ struct MenuBarView: View {
             }
             .buttonStyle(.borderless)
             .help("Refresh status")
-        }
-    }
-
-    private var statusColor: Color {
-        switch model.connectionState {
-        case .cableConnected: .green
-        case .remoteConnected: .blue
-        case .waitingForCable: .secondary
-        case .bridgeDisabled: .orange
         }
     }
 }

@@ -28,18 +28,7 @@ struct SettingsView: View {
 
     private var compactHeader: some View {
         HStack(spacing: 12) {
-            Image(systemName: model.connectionState.symbolName)
-                .font(.title3)
-                .foregroundStyle(headerStatusColor)
-                .frame(width: 24)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Razer Blade 15")
-                    .font(.headline)
-                Text(model.connectionState.title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            ConnectionLabel(state: model.connectionState)
 
             Spacer()
 
@@ -73,15 +62,6 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-    }
-
-    private var headerStatusColor: Color {
-        switch model.connectionState {
-        case .cableConnected: .green
-        case .remoteConnected: .blue
-        case .waitingForCable: .secondary
-        case .bridgeDisabled: .orange
-        }
     }
 }
 
