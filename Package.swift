@@ -21,6 +21,10 @@ let package = Package(
             path: "Sources/BladeDockApp"
         ),
         .testTarget(
+            name: "BladeDockAppTests",
+            dependencies: ["BladeDockApp"]
+        ),
+        .testTarget(
             name: "BladeDockCoreTests",
             dependencies: ["BladeDockCore"],
             path: "Tests/BladeDockCoreTests"
